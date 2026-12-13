@@ -30,6 +30,7 @@ public partial class App : Application
     private HotkeyService? _hotkeyService;
     private Forms.NotifyIcon? _trayIcon;
     private Icon? _trayAppIcon;
+    private bool _isSystemThemeWatched;
 
     public App()
     {
@@ -67,7 +68,7 @@ public partial class App : Application
 
         // Apply theme before showing windows
         ApplyTheme(_settingsService.Settings.Theme);
-        _mainViewModel.ThemeChanged += ApplyTheme;
+        _mainViewModel.ThemeChanged += OnThemeSettingChanged;
         _mainViewModel.HotkeyChanged += OnHotkeySettingsChanged;
 
         // Enable metric providers and start telemetry polling
@@ -145,24 +146,99 @@ public partial class App : Application
         Shutdown();
     }
 
-    private static void ApplyTheme(Kestrel.Core.Models.ApplicationTheme theme)
-    {
-        var wpfUiTheme = theme switch
-        {
-            Kestrel.Core.Models.ApplicationTheme.Light => Wpf.Ui.Appearance.ApplicationTheme.Light,
-            Kestrel.Core.Models.ApplicationTheme.System =>
-                ApplicationThemeManager.GetSystemTheme() == SystemTheme.Light
-                    ? Wpf.Ui.Appearance.ApplicationTheme.Light
-                    : Wpf.Ui.Appearance.ApplicationTheme.Dark,
-            _ => Wpf.Ui.Appearance.ApplicationTheme.Dark
-        };
-
-        ApplicationThemeManager.Apply(wpfUiTheme, WindowBackdropType.Mica, true);
-    }
-
     private void OnHotkeySettingsChanged()
     {
         _hotkeyService?.Reregister();
+    }
+
+    /// <summary>
+    /// Handles a theme selection from settings: applies the resolved theme to every window
+    /// and starts/stops following live OS theme changes when the System option is selected.
+    /// </summary>
+    private void OnThemeSettingChanged(Kestrel.Core.Models.ApplicationTheme theme)
+    {
+        ApplyTheme(theme);
+
+        if (theme == Kestrel.Core.Models.ApplicationTheme.System)
+        {
+            StartSystemThemeWatcher();
+        }
+        else
+        {
+            StopSystemThemeWatcher();
+        }
+    }
+
+    /// <summary>
+    /// Resolves the user's theme selection (including the System option) to a concrete
+    /// WPF-UI theme and applies it application-wide.
+    /// </summary>
+    private static void ApplyTheme(Kestrel.Core.Models.ApplicationTheme theme)
+    {
+        Wpf.Ui.Appearance.ApplicationTheme wpfUiTheme = ResolveEffectiveTheme(theme);
+
+        ApplicationThemeManager.Apply(wpfUiTheme, WindowBackdropType.Mica, true);
+
+        // ApplicationThemeManager.Apply only refreshes the background of a single window,
+        // so force-refresh every open window to guarantee the new theme is visible everywhere.
+        foreach (Window window in Application.Current.Windows)
+        {
+            WindowBackgroundManager.UpdateBackground(window, wpfUiTheme, WindowBackdropType.Mica);
+        }
+    }
+
+    /// <summary>
+    /// Maps a user theme selection to a concrete WPF-UI theme, following all OS theme variants.
+    /// </summary>
+    private static Wpf.Ui.Appearance.ApplicationTheme ResolveEffectiveTheme(Kestrel.Core.Models.ApplicationTheme theme)
+    {
+        return theme switch
+        {
+            Kestrel.Core.Models.ApplicationTheme.Light => Wpf.Ui.Appearance.ApplicationTheme.Light,
+            Kestrel.Core.Models.ApplicationTheme.System => ApplicationThemeManager.GetSystemTheme() switch
+            {
+                SystemTheme.Light or SystemTheme.Flow or SystemTheme.Sunrise
+                    => Wpf.Ui.Appearance.ApplicationTheme.Light,
+                _ => Wpf.Ui.Appearance.ApplicationTheme.Dark
+            },
+            _ => Wpf.Ui.Appearance.ApplicationTheme.Dark
+        };
+    }
+
+    /// <summary>
+    /// Starts following live OS theme changes while the System theme option is selected.
+    /// </summary>
+    private void StartSystemThemeWatcher()
+    {
+        if (_isSystemThemeWatched)
+        {
+            return;
+        }
+
+        _isSystemThemeWatched = true;
+        SystemThemeWatcher.Watch(_mainWindow, WindowBackdropType.Mica);
+    }
+
+    /// <summary>
+    /// Stops following OS theme changes (used when the user picks an explicit Dark or Light theme).
+    /// </summary>
+    private void StopSystemThemeWatcher()
+    {
+        if (!_isSystemThemeWatched)
+        {
+            return;
+        }
+
+        _isSystemThemeWatched = false;
+
+        try
+        {
+            SystemThemeWatcher.UnWatch(_mainWindow);
+        }
+        catch (InvalidOperationException)
+        {
+            // Window handle is no longer available; nothing to unwatch.
+        }
     }
 
     private void OnHotkeyPressed()
@@ -178,8 +254,9 @@ public partial class App : Application
 
     private void OnExit(object? sender, ExitEventArgs e)
     {
-        _mainViewModel.ThemeChanged -= ApplyTheme;
+        _mainViewModel.ThemeChanged -= OnThemeSettingChanged;
         _mainViewModel.HotkeyChanged -= OnHotkeySettingsChanged;
+        StopSystemThemeWatcher();
 
         if (_trayIcon != null)
         {
