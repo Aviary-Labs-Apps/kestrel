@@ -209,22 +209,23 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
             return;
 
         // Convert the event's QPC timestamp to Stopwatch ticks so it is directly comparable
-        // with Stopwatch.GetTimestamp() used for the polling window (monotonic, high-resolution).
+        // with Stopwatch.GetTimestamp() used for staleness checks.
 #pragma warning disable CS0618 // TimeStampQPC is flagged discouraged but remains the raw QPC source.
         long qpc = data.TimeStampQPC;
 #pragma warning restore CS0618
 
-        long timestamp = ToStopwatchTicks(qpc);
-
         lock (_countsLock)
         {
+            long timestamp = ToStopwatchTicksLocked(qpc);
+            long receivedTick = Stopwatch.GetTimestamp();
+
             if (!_frameWindows.TryGetValue(data.ProcessID, out FrameRateWindow? window))
             {
                 window = new FrameRateWindow();
                 _frameWindows[data.ProcessID] = window;
             }
 
-            window.AddFrame(timestamp);
+            window.AddFrame(timestamp, receivedTick);
         }
     }
 
@@ -233,19 +234,40 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
     /// together: on first use, sample QueryPerformanceCounter() and Stopwatch.GetTimestamp()
     /// at the same instant and keep both as origins. Both clocks tick at Stopwatch.Frequency
     /// on Windows (Stopwatch is a thin wrapper over QPC), so the conversion is a pure offset
-    /// subtraction with no frequency estimate involved.
+    /// subtraction with no frequency estimate involved. Caller must hold <see cref="_countsLock"/>.
     /// </summary>
-    private long ToStopwatchTicks(long qpc)
+    private long ToStopwatchTicksLocked(long qpc)
     {
-        lock (_countsLock)
+        if (_qpcBase < 0 || _stopwatchBase < 0)
         {
-            if (_qpcBase < 0 || _stopwatchBase < 0)
-            {
-                _qpcBase = Win32Native.GetQpcCounter();
-                _stopwatchBase = Stopwatch.GetTimestamp();
-            }
+            _qpcBase = Win32Native.GetQpcCounter();
+            _stopwatchBase = Stopwatch.GetTimestamp();
+        }
 
-            return _stopwatchBase + (qpc - _qpcBase);
+        return _stopwatchBase + (qpc - _qpcBase);
+    }
+
+    private void FlushSession()
+    {
+        TraceEventSession? session;
+        lock (_lock)
+        {
+            if (!_isStarted)
+                return;
+
+            session = _session;
+        }
+
+        if (session == null)
+            return;
+
+        try
+        {
+            session.Flush();
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"Failed to flush ETW session: {ex.Message}");
         }
     }
 
@@ -285,14 +307,13 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
     }
 
     /// <summary>
-    /// Update FPS by evaluating the target process's sliding frame-time window.
-    /// Frames are averaged per PresentMon (1000 / mean inter-frame time); when a process
-    /// presents nothing in the window, the last value is held instead of dropping to zero.
+    /// Update FPS by flushing pending ETW buffers and evaluating the target process's sliding
+    /// frame-time window. Frames are averaged per PresentMon (1000 / mean inter-frame time);
+    /// when a process presents nothing in the window, the last value is held instead of dropping to zero.
     /// </summary>
     /// <returns>The current FPS value.</returns>
     public double UpdateFps()
     {
-        int targetPid = ResolveTargetPid();
         long now = Stopwatch.GetTimestamp();
 
         lock (_countsLock)
@@ -309,7 +330,16 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
                 return _fps;
 
             _lastPollTick = now;
+        }
 
+        // Flush kernel ETW buffers so low-rate Present streams aren't held past the poll boundary.
+        FlushSession();
+
+        int targetPid = ResolveTargetPid();
+        now = Stopwatch.GetTimestamp();
+
+        lock (_countsLock)
+        {
             if (targetPid > 0 && _frameWindows.TryGetValue(targetPid, out FrameRateWindow? window))
             {
                 double? fps = window.ComputeFps(now);

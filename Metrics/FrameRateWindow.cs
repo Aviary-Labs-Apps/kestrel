@@ -11,13 +11,19 @@ using System.Diagnostics;
 public sealed class FrameRateWindow
 {
     private const double WindowMilliseconds = 1000.0;
+    private const double StaleMilliseconds = 3000.0;
 
     private readonly long _windowTicks;
+    private readonly long _staleTicks;
     private readonly Queue<long> _frameTimestamps = new();
+    private long _latestFrameTimestamp;
+    private long _lastReceivedTick = -1;
+    private bool _hasLatest;
 
     public FrameRateWindow()
     {
         _windowTicks = (long)(Stopwatch.Frequency * WindowMilliseconds / 1000.0);
+        _staleTicks = (long)(Stopwatch.Frequency * StaleMilliseconds / 1000.0);
     }
 
     /// <summary>
@@ -26,47 +32,88 @@ public sealed class FrameRateWindow
     public bool HasFrames => _frameTimestamps.Count > 0;
 
     /// <summary>
-    /// Record a frame presentation timestamp.
+    /// Record a frame presentation timestamp using the current Stopwatch time as arrival time.
     /// </summary>
-    /// <param name="timestamp">QPC timestamp of the present.</param>
+    /// <param name="timestamp">QPC/Stopwatch-aligned timestamp of the present.</param>
     public void AddFrame(long timestamp)
     {
-        _frameTimestamps.Enqueue(timestamp);
+        AddFrame(timestamp, Stopwatch.GetTimestamp());
     }
 
     /// <summary>
-    /// Compute the FPS for frames presented in the window ending at <paramref name="now"/>.
-    /// Samples older than the ~1 s window are dropped, mirroring PresentMon's dynamic query window.
-    /// The average inter-frame time is derived from the same pruned timestamp set so the reported
-    /// rate reflects exactly the frames inside the window.
+    /// Record a frame presentation timestamp along with the wall-clock tick when ETW delivered it.
     /// </summary>
-    /// <param name="now">Current QPC timestamp.</param>
-    /// <returns>The average FPS over in-window frames, or null if no complete frame interval exists.</returns>
+    /// <param name="timestamp">QPC/Stopwatch-aligned timestamp of the present.</param>
+    /// <param name="receivedTick">Stopwatch timestamp when the event was received by the consumer.</param>
+    public void AddFrame(long timestamp, long receivedTick)
+    {
+        if (_hasLatest && timestamp < _latestFrameTimestamp - _windowTicks)
+            return;
+
+        if (!_hasLatest || timestamp > _latestFrameTimestamp)
+        {
+            _latestFrameTimestamp = timestamp;
+            _hasLatest = true;
+        }
+
+        _lastReceivedTick = receivedTick;
+        _frameTimestamps.Enqueue(timestamp);
+        PruneExpired();
+    }
+
+    /// <summary>
+    /// Compute the FPS for frames presented in the ~1 s window ending at the latest delivered frame.
+    /// Anchoring to the latest event timestamp (with a separate arrival staleness check) avoids
+    /// discarding all samples when ETW real-time buffer delivery lags behind wall-clock time.
+    /// </summary>
+    /// <param name="now">Current Stopwatch timestamp used only to detect stalled/idle processes.</param>
+    /// <returns>The average FPS over in-window frames, or null if stale or fewer than two frames exist.</returns>
     public double? ComputeFps(long now)
     {
-        long oldest = now - _windowTicks;
-        while (_frameTimestamps.Count > 0 && _frameTimestamps.Peek() < oldest)
+        if (!_hasLatest || _lastReceivedTick < 0)
+            return null;
+
+        if (now - _lastReceivedTick > _staleTicks)
         {
-            _frameTimestamps.Dequeue();
+            Reset();
+            return null;
         }
+
+        PruneExpired();
 
         if (_frameTimestamps.Count < 2)
             return null;
 
-        // Sum the inter-frame deltas of consecutive in-window timestamps.
-        double totalSpanMs = 0;
-        long previous = _frameTimestamps.Peek();
+        long minTimestamp = long.MaxValue;
+        long maxTimestamp = long.MinValue;
         foreach (long timestamp in _frameTimestamps)
         {
-            if (timestamp > previous)
-                totalSpanMs += (timestamp - previous) * 1000.0 / Stopwatch.Frequency;
-            previous = timestamp;
+            if (timestamp < minTimestamp)
+                minTimestamp = timestamp;
+            if (timestamp > maxTimestamp)
+                maxTimestamp = timestamp;
         }
 
+        long spanTicks = maxTimestamp - minTimestamp;
+        if (spanTicks <= 0)
+            return null;
+
         int intervals = _frameTimestamps.Count - 1;
-        double averageFrameTimeMs = totalSpanMs / intervals;
+        double averageFrameTimeMs = (spanTicks * 1000.0 / Stopwatch.Frequency) / intervals;
 
         return averageFrameTimeMs > 0 ? 1000.0 / averageFrameTimeMs : null;
+    }
+
+    private void PruneExpired()
+    {
+        if (!_hasLatest)
+            return;
+
+        long oldest = _latestFrameTimestamp - _windowTicks;
+        while (_frameTimestamps.Count > 0 && _frameTimestamps.Peek() < oldest)
+        {
+            _frameTimestamps.Dequeue();
+        }
     }
 
     /// <summary>
@@ -75,5 +122,8 @@ public sealed class FrameRateWindow
     public void Reset()
     {
         _frameTimestamps.Clear();
+        _latestFrameTimestamp = 0;
+        _lastReceivedTick = -1;
+        _hasLatest = false;
     }
 }
