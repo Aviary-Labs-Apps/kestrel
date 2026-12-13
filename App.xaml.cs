@@ -24,9 +24,9 @@ public partial class App : Application
     private readonly ServiceProvider _serviceProvider;
     private readonly SettingsService _settingsService;
     private readonly TelemetryEngine _telemetryEngine;
-    private readonly MainWindow _mainWindow;
-    private readonly OverlayWindow _overlayWindow;
-    private readonly MainViewModel _mainViewModel;
+    private MainWindow? _mainWindow;
+    private OverlayWindow? _overlayWindow;
+    private MainViewModel? _mainViewModel;
     private HotkeyService? _hotkeyService;
     private Forms.NotifyIcon? _trayIcon;
     private Icon? _trayAppIcon;
@@ -53,9 +53,6 @@ public partial class App : Application
 
         _settingsService = _serviceProvider.GetRequiredService<SettingsService>();
         _telemetryEngine = _serviceProvider.GetRequiredService<TelemetryEngine>();
-        _overlayWindow = _serviceProvider.GetRequiredService<OverlayWindow>();
-        _mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
-        _mainViewModel = _serviceProvider.GetRequiredService<MainViewModel>();
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += OnDispatcherUnhandledException;
@@ -66,8 +63,18 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // Apply theme before showing windows
+        // Apply the saved theme resources after App.xaml is loaded and before constructing
+        // MainWindow so WPF-UI control templates bind cleanly and stay reactive to theme changes.
         ApplyTheme(_settingsService.Settings.Theme);
+
+        // Resolve MainWindow after App.InitializeComponent() and assign MainWindow explicitly;
+        // MainViewModel constructs OverlayWindow first, which otherwise steals Application.MainWindow.
+        _mainWindow = _serviceProvider.GetRequiredService<MainWindow>();
+        MainWindow = _mainWindow;
+        _overlayWindow = _serviceProvider.GetRequiredService<OverlayWindow>();
+        _mainViewModel = _serviceProvider.GetRequiredService<MainViewModel>();
+
+        OnThemeSettingChanged(_settingsService.Settings.Theme);
         _mainViewModel.ThemeChanged += OnThemeSettingChanged;
         _mainViewModel.HotkeyChanged += OnHotkeySettingsChanged;
 
@@ -113,7 +120,7 @@ public partial class App : Application
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open Settings", null, (_, _) => ShowMainWindow());
-        menu.Items.Add("Toggle Overlay", null, (_, _) => _mainViewModel.ToggleOverlayVisibilityFromHotkey());
+        menu.Items.Add("Toggle Overlay", null, (_, _) => _mainViewModel?.ToggleOverlayVisibilityFromHotkey());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => ExitApplication());
 
@@ -129,6 +136,11 @@ public partial class App : Application
 
     private void ShowMainWindow()
     {
+        if (_mainWindow == null)
+        {
+            return;
+        }
+
         if (!_mainWindow.IsVisible)
         {
             _mainWindow.Show();
@@ -142,7 +154,10 @@ public partial class App : Application
 
     private void ExitApplication()
     {
-        _mainWindow.AllowForceClose = true;
+        if (_mainWindow != null)
+        {
+            _mainWindow.AllowForceClose = true;
+        }
         Shutdown();
     }
 
@@ -152,8 +167,8 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Handles a theme selection from settings: applies the resolved theme to every window
-    /// and starts/stops following live OS theme changes when the System option is selected.
+    /// Handles a theme selection from settings: applies the resolved theme to the settings
+    /// window only and starts/stops following live OS theme changes for the System option.
     /// </summary>
     private void OnThemeSettingChanged(Kestrel.Core.Models.ApplicationTheme theme)
     {
@@ -171,19 +186,17 @@ public partial class App : Application
 
     /// <summary>
     /// Resolves the user's theme selection (including the System option) to a concrete
-    /// WPF-UI theme and applies it application-wide.
+    /// WPF-UI theme and applies it strictly to the settings window (never the FPS overlay).
     /// </summary>
-    private static void ApplyTheme(Kestrel.Core.Models.ApplicationTheme theme)
+    private void ApplyTheme(Kestrel.Core.Models.ApplicationTheme theme)
     {
         Wpf.Ui.Appearance.ApplicationTheme wpfUiTheme = ResolveEffectiveTheme(theme);
 
         ApplicationThemeManager.Apply(wpfUiTheme, WindowBackdropType.Mica, true);
 
-        // ApplicationThemeManager.Apply only refreshes the background of a single window,
-        // so force-refresh every open window to guarantee the new theme is visible everywhere.
-        foreach (Window window in Application.Current.Windows)
+        if (_mainWindow != null)
         {
-            WindowBackgroundManager.UpdateBackground(window, wpfUiTheme, WindowBackdropType.Mica);
+            WindowBackgroundManager.UpdateBackground(_mainWindow, wpfUiTheme, WindowBackdropType.Mica);
         }
     }
 
@@ -210,7 +223,7 @@ public partial class App : Application
     /// </summary>
     private void StartSystemThemeWatcher()
     {
-        if (_isSystemThemeWatched)
+        if (_isSystemThemeWatched || _mainWindow == null)
         {
             return;
         }
@@ -224,7 +237,7 @@ public partial class App : Application
     /// </summary>
     private void StopSystemThemeWatcher()
     {
-        if (!_isSystemThemeWatched)
+        if (!_isSystemThemeWatched || _mainWindow == null)
         {
             return;
         }
@@ -243,7 +256,7 @@ public partial class App : Application
 
     private void OnHotkeyPressed()
     {
-        _mainViewModel.ToggleOverlayVisibilityFromHotkey();
+        _mainViewModel?.ToggleOverlayVisibilityFromHotkey();
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
@@ -254,8 +267,11 @@ public partial class App : Application
 
     private void OnExit(object? sender, ExitEventArgs e)
     {
-        _mainViewModel.ThemeChanged -= OnThemeSettingChanged;
-        _mainViewModel.HotkeyChanged -= OnHotkeySettingsChanged;
+        if (_mainViewModel != null)
+        {
+            _mainViewModel.ThemeChanged -= OnThemeSettingChanged;
+            _mainViewModel.HotkeyChanged -= OnHotkeySettingsChanged;
+        }
         StopSystemThemeWatcher();
 
         if (_trayIcon != null)
