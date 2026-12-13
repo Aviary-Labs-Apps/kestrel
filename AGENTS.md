@@ -46,6 +46,13 @@ Rules:
 - **Performance awareness:** Kestrel renders overlays/metrics at high frequency. Avoid allocations and blocking calls on the UI thread; batch updates and marshal to the dispatcher only when required.
 - **Target framework stability:** The project targets `net11.0-windows10.0.19041.0`. Do not change the TFM or add platform-specific APIs outside what that SDK version supports without explicit discussion.
 
+## Debugging Workflow
+
+- **Commit to one hypothesis:** Pick the single most likely cause from the current error or stack trace and test it with the smallest change or diagnostic output. Do not re-evaluate alternative causes until a run rules the current one out.
+- **Verify with runs, not speculation:** After each small edit, run `dotnet build` or `dotnet run` (or a targeted repro) right away instead of reasoning through multiple speculative changes at once.
+- **No repeat loops:** Do not re-read files whose relevant code is already in context without a specific new target, and never revert and re-apply the same edit.
+- **Stop after two failed attempts:** If two consecutive changes fail or oscillate between two errors, stop editing. Report what was tried, the exact error/output, and ask before continuing.
+
 ## Git Hygiene
 
 - Never stage build outputs (`bin/`, `obj/`, `publish/`, `artifacts/`) — they are gitignored for a reason and were previously committed by mistake.
