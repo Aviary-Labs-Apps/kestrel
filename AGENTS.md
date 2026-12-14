@@ -12,6 +12,8 @@ Kestrel is a WPF desktop application (.NET 11, `net11.0-windows10.0.19041.0`) bu
 - **Microsoft.Diagnostics.Tracing.TraceEvent** (ETW) for system metrics
 - **WPF-UI.Tray** for tray integration
 
+Phased feature plans (sized for small, local-AI tasks) live in `ROADMAP.md`.
+
 ## Build & Test Executable Pattern
 
 **There is exactly one canonical location for test executables: `artifacts/publish/`.**
@@ -28,6 +30,9 @@ Rules:
 - Never commit anything under `bin/`, `obj/`, or `artifacts/`. These are build outputs, not source.
 - If a stale exe exists outside `artifacts/publish/`, it should be deleted — duplicates cause testing against the wrong binary.
 - Quick debug runs may use plain `dotnet build` / `dotnet run` (output lands in `bin/Debug/...`), but anything shared, saved, or handed off for testing belongs in `artifacts/publish/`.
+- `Kestrel.csproj` excludes `artifacts/**` via `<DefaultItemExcludes>`; also exclude `tests/**` if a test project is added under the repo root.
+- **Known baseline warning:** `WFO0003` (from `app.manifest` high-DPI settings) is preexisting — do not touch it unless explicitly asked.
+- **Icon asset:** `Assets/appicon.ico` must stay a multi-resolution `.ico` (`16/24/32/48/64/256`) because `<ApplicationIcon>` and `System.Drawing.Icon` (tray) require `.ico`. `Assets/kestrel.png` is source-only.
 
 ## Code Quality Standards
 
@@ -46,14 +51,21 @@ Rules:
 - **Performance awareness:** Kestrel renders overlays/metrics at high frequency. Avoid allocations and blocking calls on the UI thread; batch updates and marshal to the dispatcher only when required.
 - **Target framework stability:** The project targets `net11.0-windows10.0.19041.0`. Do not change the TFM or add platform-specific APIs outside what that SDK version supports without explicit discussion.
 
+## Kestrel Invariants
+
+- **Anti-cheat safety:** No DLL injection, graphics hooking, `OpenProcess` memory reading, `SetWindowsHookEx` input hooks, or silent kernel sensor drivers. Any driver-backed sensor (e.g., opt-in CPU temperature) must stay disabled by default behind an explicit warning.
+- **Single ETW session & timestamp anchoring:** Keep exactly one `TraceEventSession` (`Kestrel-ETW-Session`); derived FPS metrics (`Max`, `1%`/`0.1%` lows, frametime) must share that stream/snapshot. Real-time ETW requires elevation (`app.manifest`) and lags wall-clock time — flush explicitly and anchor sliding windows to delivered event timestamps, not raw `Stopwatch.GetTimestamp()`.
+- **Theme & window isolation:** Resolve `MainWindow` in `OnStartup` (after `App.InitializeComponent()` loads `App.xaml` dictionaries) and explicitly set `MainWindow = _mainWindow` because DI builds `OverlayWindow` first inside `MainViewModel`. Apply `ApplicationThemeManager` / `WindowBackgroundManager` only to `MainWindow`, never `OverlayWindow` or `Application.Current.Windows`. Use `{DynamicResource ...}` brushes in `MainWindow.xaml` and new settings controls rather than hardcoded `#FFFFFF`/`#000000`.
+
 ## Debugging Workflow
 
 - **Commit to one hypothesis:** Pick the single most likely cause from the current error or stack trace and test it with the smallest change or diagnostic output. Do not re-evaluate alternative causes until a run rules the current one out.
 - **Verify with runs, not speculation:** After each small edit, run `dotnet build` or `dotnet run` (or a targeted repro) right away instead of reasoning through multiple speculative changes at once.
 - **No repeat loops:** Do not re-read files whose relevant code is already in context without a specific new target, and never revert and re-apply the same edit.
 - **Stop after two failed attempts:** If two consecutive changes fail or oscillate between two errors, stop editing. Report what was tried, the exact error/output, and ask before continuing.
+- **Windows shell safety:** Never redirect with `> nul` / `2> nul` in bash on Windows (creates a literal `nul` file); use `$null` in PowerShell or `/dev/null` in bash.
 
 ## Git Hygiene
 
-- Never stage build outputs (`bin/`, `obj/`, `publish/`, `artifacts/`) — they are gitignored for a reason and were previously committed by mistake.
+- Never stage build outputs (`bin/`, `obj/`, `publish/`, `artifacts/`, `Output/`) — they are gitignored for a reason and were previously committed by mistake.
 - Keep commits focused; update `README.md` when user-facing behavior changes.
