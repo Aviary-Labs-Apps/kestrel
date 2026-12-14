@@ -21,7 +21,11 @@
 
         <ui:TitleBar
             Grid.Row="0"
-            Title="Kestrel" />
+            Title="Kestrel">
+            <ui:TitleBar.Icon>
+                <ui:ImageIcon Source="pack://application:,,,/Assets/appicon.ico" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
 
         <!-- Main Content -->
         <ScrollViewer Grid.Row="1" Padding="20,12,20,20">
