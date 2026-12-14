@@ -9,9 +9,9 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 ## Features
 
 ### Telemetry & Capture
-- **OS-Level Frame Tracking:** Reads `Microsoft-Windows-DXGI` Present events via ETW at a `1000ms` polling interval and computes FPS the same way Intel PresentMon does — QPC-timestamped presents aggregated in a sliding ~1 second window, reported as `1000 / average frame time` (Steam-counter-style integer display).
+- **OS-Level Frame Tracking:** Reads `Microsoft-Windows-DXGI` Present events via ETW (with per-poll buffer flushing) at a `1000ms` polling interval and computes FPS the same way Intel PresentMon does — QPC-timestamped presents aggregated in a sliding ~1 second window, reported as `1000 / average frame time` (Steam-counter-style integer display).
 - **Automatic & Manual Targeting:** Tracks the active foreground window automatically or locks onto a specific running application selected from a dropdown.
-- **Extensible Metric Pipeline:** Built around an `IMetricProvider` contract so additional telemetry (frametime, 1% lows, CPU load, GPU temperature) can be added without modifying the overlay or settings architecture.
+- **Extensible Metric Pipeline:** Built around an `IMetricProvider` contract so additional telemetry (frametime, 1% lows, CPU/GPU load, memory, temperatures) can plug into the polling engine cleanly.
 
 ### Overlay Customization
 - **Multi-Monitor Support:** Select any connected display as the host monitor for the HUD.
@@ -25,7 +25,7 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 - **Global Hotkey:** System-wide visibility toggle (default `Ctrl + Shift + F`, customizable) using Win32 `RegisterHotKey`.
 
 ### System Integration
-- **Fluent Design Settings UI:** Native Windows 11 Mica backdrop and collapsible section layout defaulting to Dark mode, with Light and System theme options.
+- **Fluent Design Settings UI:** Native Windows 11 Mica backdrop and collapsible section layout defaulting to Dark mode, with Light and System theme options for the settings window (leaving overlay colors independent).
 - **System Tray & Close Behavior:** Configure closing the customization window to either minimize to the system tray or exit the application.
 - **Elevated Auto-Startup:** Registers a highest-privilege Windows Task Scheduler entry (`ONLOGON`) when launch-at-startup is enabled so elevated ETW capture starts cleanly at login.
 - **One-Click Reset:** Restore all visual, hotkey, and behavior preferences to factory defaults at any time.
@@ -55,7 +55,7 @@ Kestrel/
 │       ├── AppSettings.cs           # Strongly-typed user configuration & defaults
 │       └── MonitorInfo.cs           # Display enumeration & process selector DTOs
 ├── Interop/
-│   └── Win32Native.cs               # P/Invoke declarations (Window styles, Hotkeys, Foreground PID)
+│   └── Win32Native.cs               # P/Invoke declarations (Window styles, Hotkeys, Foreground PID, QPC)
 ├── Metrics/
 │   ├── FpsMetricProvider.cs         # Real-time ETW DXGI Present frame counter (PresentMon-style)
 │   └── FrameRateWindow.cs           # QPC sliding-window FPS estimator (1000 / avg frame time)
@@ -68,8 +68,8 @@ Kestrel/
 │   ├── MainViewModel.cs             # Settings UI state and commands
 │   └── OverlayViewModel.cs          # Live HUD bindings, dynamic color, and pixel-shift state
 ├── Views/
-│   ├── MainWindow.xaml              # Fluent Design configuration window
-│   └── OverlayWindow.xaml           # Borderless click-through HUD window
+│   ├── MainWindow.xaml(.cs)         # Fluent Design configuration window
+│   └── OverlayWindow.xaml(.cs)      # Borderless click-through HUD window
 ├── App.xaml(.cs)                    # DI container, theme setup, and tray icon lifecycle
 └── app.manifest                     # Requests requireAdministrator for ETW access
 ```
@@ -92,6 +92,12 @@ git clone https://github.com/danieledwardharrington/kestrel.git
 cd kestrel
 dotnet restore
 dotnet build -c Release
+```
+
+For local testing builds (framework-dependent, matching `AGENTS.md`):
+
+```powershell
+dotnet publish -c Release -r win-x64 --self-contained false -o artifacts/publish
 ```
 
 ### 2. Publish a Standalone Single-File Executable
@@ -127,6 +133,40 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 | **Exit Overlay Drag Mode** | `Escape` (locks position and saves coordinates) |
 | **Configuration File** | `%AppData%\Kestrel\settings.json` |
 | **Startup Scheduled Task** | `Kestrel` (created in Windows Task Scheduler when enabled) |
+
+---
+
+## Roadmap
+
+Planned features are organized in phases to keep Kestrel lightweight and anti-cheat-safe as capabilities grow:
+
+1. **Test Foundation, Polling & Settings Schema**
+   - Automated `Kestrel.Tests` (xUnit) suite covering window math, settings migration, and style resolution
+   - Configurable polling interval (`250 ms` / `500 ms` / `1000 ms`) with zero-CPU gating when metrics are disabled
+   - Hierarchical appearance and color-threshold settings with seamless migration from legacy `settings.json`
+
+2. **Expanded FPS & Frame Telemetry**
+   - **Session-Wide Max FPS** (auto-reset on target change plus manual reset), **1% Low**, **0.1% Low**, and **Frametime (`ms`)** derived from the single existing ETW session
+   - Optional compact frame-time sparkline graph
+   - Persistent manual target matching by process name, UWP / Microsoft Store (`ApplicationFrameHost.exe`) child-window resolution, and non-DXGI (`DxgKrnl`) fallback
+
+3. **Modular Overlay & Sectioned Fluent Customization**
+   - Data-driven overlay supporting horizontal and vertical layouts
+   - Collapsible Fluent `Expander` sections for **FPS**, **CPU**, **GPU**, and **Memory (VRAM + System RAM)**
+   - Three-tier customization cascade: a **Master** toggle (*control all sections together*), per-section toggles (*control entire section together*), and per-metric overrides for background color, text color, opacities, and custom color-coded thresholds
+
+4. **Hardware Metric Providers (`CPU`, `GPU`, `VRAM + System RAM`)**
+   - **CPU Load (`%`)**, **System RAM**, **Dedicated GPU VRAM**, and **GPU 3D Utilization (`%`)** via driverless native Windows APIs
+   - **GPU Temperature** via user-mode vendor APIs (`nvml.dll`, ADL, IGCL)
+   - **CPU Temperature (Opt-In):** Checks driverless OS sources first; any kernel-driver-backed temperature option stays disabled by default with an explicit anti-cheat warning
+
+5. **Smart Ergonomics & Benchmarking**
+   - Optional auto-hide when idle on the desktop or over non-game windows
+   - Hotkey-triggered CSV frame-time benchmark capture with session summary (`Avg`, `Max`, `1% Low`, `0.1% Low`)
+
+6. **Display Resilience & Presets**
+   - Runtime display hotplug and `WM_DPICHANGED` overlay repositioning
+   - One-click HUD presets and settings import/export
 
 ---
 
