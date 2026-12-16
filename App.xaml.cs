@@ -40,8 +40,22 @@ public partial class App : Application
         services.AddSingleton<SettingsService>();
         services.AddSingleton<StartupService>(_ =>
             new StartupService(Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty));
-        services.AddSingleton<IMetricProvider, FpsMetricProvider>();
         services.AddSingleton<TelemetryEngine>();
+
+        // Single FpsMetricProvider instance; forward the source and metric contracts to it.
+        services.AddSingleton<FpsMetricProvider>();
+        services.AddSingleton<IFrameTelemetrySource>(sp => sp.GetRequiredService<FpsMetricProvider>());
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<FpsMetricProvider>());
+
+        // Derived adapters over the shared frame telemetry source.
+        services.AddSingleton<MaxFpsMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<MaxFpsMetricProvider>());
+        services.AddSingleton<Low1FpsMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<Low1FpsMetricProvider>());
+        services.AddSingleton<Low01FpsMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<Low01FpsMetricProvider>());
+        services.AddSingleton<FrameTimeMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<FrameTimeMetricProvider>());
 
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();

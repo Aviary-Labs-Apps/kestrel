@@ -224,7 +224,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
     }
 
     // Steam-style display: whole numbers, rounded (not truncated) like the Steam counter.
-    public string FpsText => Math.Round(_telemetryEngine.GetCurrentValue("FpsMetricProvider")).ToString("0");
+    public string FpsText => Math.Round(_telemetryEngine.GetCurrentValue(MetricIds.FpsAvg)).ToString("0");
 
     public string UnitText => "FPS";
 
@@ -251,7 +251,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
 
     private void OnTelemetryPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == "FpsMetricProvider")
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == MetricIds.FpsAvg)
         {
             OnPropertyChanged(nameof(FpsText));
             if (_fontColorMode == FontColorMode.Dynamic)
@@ -367,7 +367,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             return Colors.White;
         }
 
-        double fps = _telemetryEngine.GetCurrentValue("FpsMetricProvider");
+        double fps = _telemetryEngine.GetCurrentValue(MetricIds.FpsAvg);
         if (fps < 30)
             return Color.FromRgb(255, 69, 58);   // Red (#FF453A)
         if (fps < 60)

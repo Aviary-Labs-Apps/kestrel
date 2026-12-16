@@ -4,7 +4,34 @@ using System.Diagnostics;
 using Microsoft.Diagnostics.Tracing;
 using Microsoft.Diagnostics.Tracing.Session;
 using Kestrel.Core.Interfaces;
+using Kestrel.Core.Models;
 using Kestrel.Interop;
+
+/// <summary>
+/// Contract for a frame telemetry source that caches <see cref="FrameTelemetrySnapshot"/>
+/// values derived from a single ETW session.
+/// </summary>
+public interface IFrameTelemetrySource
+{
+    /// <summary>Gets the latest cached frame telemetry snapshot, or null when none is available.</summary>
+    FrameTelemetrySnapshot? CurrentSnapshot { get; }
+
+    /// <summary>Gets a value indicating whether at least one metric consumer is enabled.</summary>
+    bool HasActiveConsumer { get; }
+
+    /// <summary>Recomputes the cached snapshot for the current target process.</summary>
+    void RefreshSnapshot();
+
+    /// <summary>Resets the session-wide maximum FPS tracking without clearing frame accumulation.</summary>
+    void ResetSessionMax();
+
+    /// <summary>Registers or unregisters a metric consumer by metric id.</summary>
+    void SetConsumerEnabled(string metricId, bool enabled);
+
+    /// <summary>Sets the target process ID for FPS tracking.</summary>
+    /// <param name="pid">Process ID, or null for auto-detection (foreground window).</param>
+    void SetTargetProcess(int? pid);
+}
 
 /// <summary>
 /// FPS metric provider using ETW to capture frame presentation events from DXGI.
@@ -12,8 +39,11 @@ using Kestrel.Interop;
 /// present-based FPS meters): per-target-PID DXGI Present events are timestamped with QPC,
 /// aggregated in a sliding ~1 second window, and reported as 1000 / average frame time.
 /// Supports both automatic (foreground window) and manual (selected process) modes.
+/// The provider doubles as the frame telemetry source: it caches a <see cref="FrameTelemetrySnapshot"/>
+/// (average FPS, max FPS, 1%/0.1% lows, average frame time) derived from the same ETW
+/// session, and derived metric adapters read from that snapshot.
 /// </summary>
-public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDisposable
+public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameTelemetrySource, IDisposable
 {
     private const string SessionName = "Kestrel-ETW-Session";
     private static readonly Guid DxgiProviderGuid = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
@@ -24,7 +54,9 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
 
     private readonly object _lock = new();
     private readonly object _countsLock = new();
+    private readonly object _consumerLock = new();
     private readonly Dictionary<int, FrameRateWindow> _frameWindows = new();
+    private readonly HashSet<string> _activeConsumers = new();
 
     private TraceEventSession? _session;
     private Thread? _processingThread;
@@ -36,11 +68,13 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
     private long _qpcBase = -1;
     private long _stopwatchBase = -1;
     private int? _pollIntervalMs;
+    private FrameTelemetrySnapshot? _cachedSnapshot;
+    private int? _lastTargetPid;
 
     /// <summary>
     /// Gets the unique ID for this metric provider.
     /// </summary>
-    public string Id => "FpsMetricProvider";
+    public string Id => MetricIds.FpsAvg;
 
     /// <summary>
     /// Gets the display name for this metric.
@@ -54,6 +88,8 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
 
     /// <summary>
     /// Gets or sets whether this provider is enabled.
+    /// Setting this also registers the provider's own metric id as a consumer,
+    /// which drives the ETW session start/stop lifecycle.
     /// </summary>
     public bool IsEnabled
     {
@@ -62,19 +98,14 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
         {
             lock (_lock)
             {
-                if (_isEnabled != value)
-                {
-                    _isEnabled = value;
-                    if (_isEnabled)
-                    {
-                        Start();
-                    }
-                    else
-                    {
-                        Stop();
-                    }
-                }
+                if (_isEnabled == value)
+                    return;
+                _isEnabled = value;
             }
+
+            // The provider is itself a consumer of the shared source; registering it
+            // also drives the ETW session start/stop lifecycle.
+            SetConsumerEnabled(Id, value);
         }
     }
 
@@ -165,6 +196,8 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
             _lastPollTick = -1;
             _qpcBase = -1;
             _stopwatchBase = -1;
+            _cachedSnapshot = null;
+            _lastTargetPid = null;
         }
     }
 
@@ -232,6 +265,146 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
         return UpdateFps();
     }
 
+    // ----- IFrameTelemetrySource implementation -----
+
+    /// <summary>
+    /// Gets the latest cached frame telemetry snapshot, or null when none is available.
+    /// </summary>
+    public FrameTelemetrySnapshot? CurrentSnapshot
+    {
+        get
+        {
+            lock (_countsLock)
+            {
+                return _cachedSnapshot;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether at least one metric consumer is enabled.
+    /// </summary>
+    public bool HasActiveConsumer
+    {
+        get
+        {
+            lock (_consumerLock)
+            {
+                return _activeConsumers.Count > 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Recomputes the cached snapshot for the current target process.
+    /// </summary>
+    public void RefreshSnapshot()
+    {
+        long now = Stopwatch.GetTimestamp();
+        int targetPid = ResolveTargetPid();
+        lock (_countsLock)
+        {
+            if (targetPid > 0)
+            {
+                FrameRateWindow window = GetOrCreateWindow(targetPid);
+                if (targetPid != _lastTargetPid)
+                {
+                    // A new target process starts with fresh session-max tracking.
+                    window.ResetSessionMax();
+                    _lastTargetPid = targetPid;
+                }
+
+                _cachedSnapshot = window.ComputeSnapshot(now);
+            }
+            else
+            {
+                _cachedSnapshot = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resets the session-wide maximum FPS tracking without clearing frame accumulation.
+    /// </summary>
+    public void ResetSessionMax()
+    {
+        lock (_countsLock)
+        {
+            foreach (FrameRateWindow window in _frameWindows.Values)
+            {
+                window.ResetSessionMax();
+            }
+        }
+
+        // Recompute the cached snapshot so MaxFps reflects the reset.
+        RefreshSnapshot();
+    }
+
+    /// <summary>
+    /// Registers or unregisters a metric consumer by metric id.
+    /// When no FPS-section consumer remains enabled, the ETW session is stopped.
+    /// </summary>
+    public void SetConsumerEnabled(string metricId, bool enabled)
+    {
+        lock (_consumerLock)
+        {
+            if (enabled)
+            {
+                _activeConsumers.Add(metricId);
+            }
+            else
+            {
+                _activeConsumers.Remove(metricId);
+            }
+        }
+
+        SyncSessionWithConsumers();
+    }
+
+    private void SyncSessionWithConsumers()
+    {
+        bool anyFpsConsumer;
+        lock (_consumerLock)
+        {
+            anyFpsConsumer = false;
+            foreach (string metricId in _activeConsumers)
+            {
+                if (IsFpsMetricId(metricId))
+                {
+                    anyFpsConsumer = true;
+                    break;
+                }
+            }
+        }
+
+        lock (_lock)
+        {
+            if (anyFpsConsumer && !_isStarted)
+            {
+                Start();
+            }
+            else if (!anyFpsConsumer && _isStarted)
+            {
+                Stop();
+            }
+        }
+    }
+
+    private static bool IsFpsMetricId(string metricId)
+    {
+        switch (metricId)
+        {
+            case MetricIds.FpsAvg:
+            case MetricIds.FpsMax:
+            case MetricIds.FpsLow1:
+            case MetricIds.FpsLow01:
+            case MetricIds.FpsFrametime:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void ProcessEvents(TraceEventSession session)
     {
         try
@@ -264,12 +437,7 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
             long timestamp = ToStopwatchTicksLocked(qpc);
             long receivedTick = Stopwatch.GetTimestamp();
 
-            if (!_frameWindows.TryGetValue(data.ProcessID, out FrameRateWindow? window))
-            {
-                window = new FrameRateWindow();
-                _frameWindows[data.ProcessID] = window;
-            }
-
+            FrameRateWindow window = GetOrCreateWindow(data.ProcessID);
             window.AddFrame(timestamp, receivedTick);
         }
     }
@@ -355,6 +523,7 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
     /// Update FPS by flushing pending ETW buffers and evaluating the target process's sliding
     /// frame-time window. Frames are averaged per PresentMon (1000 / mean inter-frame time);
     /// when a process presents nothing in the window, the last value is held instead of dropping to zero.
+    /// The computed snapshot is cached for derived metric adapters.
     /// </summary>
     /// <returns>The current FPS value.</returns>
     public double UpdateFps()
@@ -385,19 +554,45 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDispos
 
         lock (_countsLock)
         {
-            if (targetPid > 0 && _frameWindows.TryGetValue(targetPid, out FrameRateWindow? window))
+            FrameTelemetrySnapshot? snapshot = null;
+            if (targetPid > 0)
             {
-                double? fps = window.ComputeFps(now);
-                if (fps.HasValue)
+                FrameRateWindow window = GetOrCreateWindow(targetPid);
+                if (targetPid != _lastTargetPid)
                 {
-                    _fps = fps.Value;
+                    // A new target process starts with fresh session-max tracking.
+                    window.ResetSessionMax();
+                    _lastTargetPid = targetPid;
                 }
-                // No frames in the window: hold the last value, like PresentMon does for
-                // processes that pause rendering (minimized/paused games).
+
+                snapshot = window.ComputeSnapshot(now);
+                _cachedSnapshot = snapshot;
             }
+
+            if (snapshot != null)
+            {
+                _fps = snapshot.AverageFps;
+            }
+            // No frames in the window: hold the last value, like PresentMon does for
+            // processes that pause rendering (minimized/paused games).
 
             return _fps;
         }
+    }
+
+    /// <summary>
+    /// Gets or creates the frame window for the given process ID.
+    /// Caller must hold <see cref="_countsLock"/>.
+    /// </summary>
+    private FrameRateWindow GetOrCreateWindow(int pid)
+    {
+        if (!_frameWindows.TryGetValue(pid, out FrameRateWindow? window))
+        {
+            window = new FrameRateWindow();
+            _frameWindows[pid] = window;
+        }
+
+        return window;
     }
 
     /// <summary>
