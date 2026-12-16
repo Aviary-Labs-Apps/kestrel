@@ -13,7 +13,7 @@ using Kestrel.Interop;
 /// aggregated in a sliding ~1 second window, and reported as 1000 / average frame time.
 /// Supports both automatic (foreground window) and manual (selected process) modes.
 /// </summary>
-public class FpsMetricProvider : IMetricProvider, IDisposable
+public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IDisposable
 {
     private const string SessionName = "Kestrel-ETW-Session";
     private static readonly Guid DxgiProviderGuid = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
@@ -35,6 +35,7 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
     private long _lastPollTick = -1;
     private long _qpcBase = -1;
     private long _stopwatchBase = -1;
+    private int? _pollIntervalMs;
 
     /// <summary>
     /// Gets the unique ID for this metric provider.
@@ -177,6 +178,50 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
         {
             _targetPid = pid;
         }
+    }
+
+    /// <summary>
+    /// Sets the polling interval (in milliseconds) used to derive the minimum
+    /// poll debounce for <see cref="UpdateFps"/>. When called, the debounce
+    /// becomes Math.Min(200, pollIntervalMs / 2); otherwise the historical
+    /// default of 500 ms applies.
+    /// </summary>
+    /// <param name="pollIntervalMs">The polling interval in milliseconds.</param>
+    public void SetPollingInterval(int pollIntervalMs)
+    {
+        lock (_lock)
+        {
+            _pollIntervalMs = pollIntervalMs;
+        }
+    }
+
+    /// <summary>
+    /// Gets the minimum poll debounce in milliseconds derived from the
+    /// configured polling interval (500 ms when unset).
+    /// </summary>
+    public int GetMinimumPollDebounceMs()
+    {
+        lock (_lock)
+        {
+            return ResolveMinimumPollDebounceMs(_pollIntervalMs);
+        }
+    }
+
+    /// <summary>
+    /// Computes the minimum poll debounce in milliseconds for a configured
+    /// poll interval: Math.Min(200, pollIntervalMs / 2) when a poll interval
+    /// is configured; otherwise the historical default of 500 ms.
+    /// </summary>
+    /// <param name="pollIntervalMs">The configured polling interval, or null when unset.</param>
+    /// <returns>The minimum poll debounce in milliseconds.</returns>
+    public static int ResolveMinimumPollDebounceMs(int? pollIntervalMs)
+    {
+        if (pollIntervalMs.HasValue)
+        {
+            return Math.Min(200, pollIntervalMs.Value / 2);
+        }
+
+        return 500;
     }
 
     /// <summary>
@@ -324,9 +369,9 @@ public class FpsMetricProvider : IMetricProvider, IDisposable
                 return _fps;
             }
 
-            // Skip windows shorter than half the poll interval to avoid noisy readings.
+            // Skip windows shorter than the configured minimum poll debounce to avoid noisy readings.
             double elapsedMs = (now - _lastPollTick) * 1000.0 / Stopwatch.Frequency;
-            if (elapsedMs < 500)
+            if (elapsedMs < ResolveMinimumPollDebounceMs(_pollIntervalMs))
                 return _fps;
 
             _lastPollTick = now;
