@@ -112,6 +112,22 @@ public class AppSettings
     public int BackgroundOpacity { get; set; } = 65;
 
     /// <summary>
+    /// Whether all sections are controlled together (master style wins over section/metric styles).
+    /// </summary>
+    public bool ControlAllSectionsTogether { get; set; } = true;
+
+    /// <summary>
+    /// Master appearance style (root of the hierarchical style cascade).
+    /// Seeded from the legacy flat appearance properties during migration.
+    /// </summary>
+    public AppearanceStyle MasterAppearance { get; set; } = MetricAppearanceModels.DefaultMasterStyle();
+
+    /// <summary>
+    /// Per-section appearance settings keyed by metric section id.
+    /// </summary>
+    public Dictionary<MetricSectionId, SectionAppearanceSettings> Sections { get; set; } = MetricAppearanceModels.DefaultSections();
+
+    /// <summary>
     /// Whether OLED burn-in protection (pixel shift) is enabled.
     /// </summary>
     public bool IsOledBurnInProtectionEnabled { get; set; } = true;
@@ -199,12 +215,54 @@ public class AppSettings
         TextOpacity = 100;
         BackgroundColor = "#000000";
         BackgroundOpacity = 65;
+        ControlAllSectionsTogether = true;
+        MasterAppearance = MetricAppearanceModels.DefaultMasterStyle();
+        Sections = MetricAppearanceModels.DefaultSections();
         IsOledBurnInProtectionEnabled = true;
         PixelShiftDistance = 3;
         PixelShiftIntervalMinutes = 2;
         HotkeyModifiers = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
         HotkeyKey = 0x46;
         PollingIntervalMs = DefaultPollingIntervalMs;
+    }
+
+    /// <summary>
+    /// Seed <see cref="MasterAppearance"/> from the legacy flat appearance properties.
+    /// </summary>
+    public void SeedMasterAppearanceFromLegacy()
+    {
+        MasterAppearance = new AppearanceStyle
+        {
+            FontColor = FontColor,
+            TextOpacity = TextOpacity,
+            BackgroundColor = BackgroundColor,
+            BackgroundOpacity = BackgroundOpacity,
+            ColorMode = FontColorMode,
+            Thresholds = MetricAppearanceModels.DefaultMasterStyle().Thresholds
+        };
+    }
+
+    /// <summary>
+    /// Ensure all default sections and metric entries exist without overwriting existing entries.
+    /// </summary>
+    public void EnsureAppearanceHierarchy()
+    {
+        foreach (MetricSectionId section in Enum.GetValues<MetricSectionId>())
+        {
+            if (!Sections.TryGetValue(section, out var sectionSettings))
+            {
+                sectionSettings = MetricAppearanceModels.CreateSection(section);
+                Sections[section] = sectionSettings;
+            }
+
+            foreach (string metricId in MetricAppearanceModels.GetMetricIdsForSection(section))
+            {
+                if (!sectionSettings.Metrics.TryGetValue(metricId, out _))
+                {
+                    sectionSettings.Metrics[metricId] = MetricAppearanceModels.CreateMetricConfig(metricId);
+                }
+            }
+        }
     }
 
     /// <summary>

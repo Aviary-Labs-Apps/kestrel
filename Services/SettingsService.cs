@@ -41,7 +41,7 @@ public class SettingsService
     /// Initialize the settings service and load persisted settings.
     /// Creates default settings if none exist.
     /// </summary>
-    public SettingsService()
+    public SettingsService(string? settingsPath = null)
     {
         _serializerOptions = new JsonSerializerOptions
         {
@@ -54,8 +54,15 @@ public class SettingsService
             }
         };
 
-        string appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        _settingsPath = Path.Combine(appDataPath, SettingsDirectory, SettingsFileName);
+        if (settingsPath is null)
+        {
+            string appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            _settingsPath = Path.Combine(appDataPath, SettingsDirectory, SettingsFileName);
+        }
+        else
+        {
+            _settingsPath = settingsPath;
+        }
 
         LoadSettings();
     }
@@ -71,6 +78,7 @@ public class SettingsService
             {
                 string json = File.ReadAllText(_settingsPath);
                 _settings = JsonSerializer.Deserialize<AppSettings>(json, _serializerOptions) ?? AppSettings.CreateDefault();
+                MigrateLegacySettings(json, _settings);
             }
             catch (Exception ex)
             {
@@ -84,6 +92,37 @@ public class SettingsService
             _settings = AppSettings.CreateDefault();
             SaveSettings();
         }
+    }
+
+    /// <summary>
+    /// Migrate legacy settings files that predate the hierarchical appearance model:
+    /// seed MasterAppearance from the legacy flat appearance properties and populate
+    /// default Sections/Metrics when absent.
+    /// </summary>
+    private static void MigrateLegacySettings(string json, AppSettings settings)
+    {
+        if (!JsonHasProperty(json, "masterAppearance"))
+        {
+            settings.SeedMasterAppearanceFromLegacy();
+        }
+
+        if (!JsonHasProperty(json, "sections"))
+        {
+            settings.Sections = MetricAppearanceModels.DefaultSections();
+            if (settings.Sections.TryGetValue(MetricSectionId.Fps, out var fpsSection) &&
+                fpsSection.Metrics.TryGetValue(MetricIds.FpsAvg, out var fpsAvgConfig))
+            {
+                fpsAvgConfig.ShowLabel = settings.ShowFpsLabel;
+            }
+        }
+
+        settings.EnsureAppearanceHierarchy();
+    }
+
+    private static bool JsonHasProperty(string json, string propertyName)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        return document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty(propertyName, out _);
     }
 
     /// <summary>
