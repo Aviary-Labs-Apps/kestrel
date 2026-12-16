@@ -178,4 +178,4 @@ Portions of Kestrel's codebase and documentation were drafted with the assistanc
 
 ## License
 
-Distributed under the MIT License.
+Distributed under the MIT License. See [LICENSE](LICENSE) for details, and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) for third-party dependency notices.

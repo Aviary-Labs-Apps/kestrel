@@ -1,0 +1,52 @@
+Kestrel - Third-Party Software Notices and Information
+
+Kestrel incorporates or redistributes binaries from the open-source NuGet packages listed below when built or published. All direct and transitive NuGet dependencies of the Kestrel application are licensed under the MIT License.
+
+================================================================================
+1. CommunityToolkit.Mvvm (v8.4.0)
+   Project:   https://github.com/CommunityToolkit/dotnet
+   Copyright: Copyright (c) .NET Foundation and Contributors. All rights reserved.
+   License:   MIT License
+
+2. Microsoft.Diagnostics.Tracing.TraceEvent (v4.0.2)
+   Microsoft.Diagnostics.NETCore.Client (v0.2.661903)
+   Project:   https://github.com/Microsoft/perfview
+   Copyright: Copyright (c) Microsoft Corporation. All rights reserved.
+   License:   MIT License
+
+3. Microsoft.Extensions.DependencyInjection (v11.0.0)
+   Project:   https://dot.net/
+   Copyright: Copyright (c) Microsoft Corporation. All rights reserved.
+   License:   MIT License
+
+4. WPF-UI / WPF-UI.Tray / WPF-UI.Abstractions (v4.3.0)
+   Project:   https://github.com/lepoco/wpfui
+   Copyright: Copyright (C) 2021-2026 Leszek Pomianowski and WPF UI Contributors
+   License:   MIT License
+
+   Note: WPF-UI also includes upstream notices in its NuGet package
+   (ThirdPartyNotices.txt) for embedded components including
+   VirtualizingWrapPanel (MIT), fluentui-system-icons (MIT),
+   dotnet/wpf (MIT), microsoft-ui-xaml (MIT), and Microsoft's
+   Segoe Fluent Icons terms (non-redistributable font notice).
+================================================================================
+
+MIT License (applicable to the packages above):
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
