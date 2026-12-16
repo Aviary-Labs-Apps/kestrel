@@ -1,6 +1,7 @@
 namespace Kestrel.Metrics;
 
 using System.Diagnostics;
+using Kestrel.Core.Models;
 
 /// <summary>
 /// Sliding-window frame rate estimator modeled on Intel PresentMon's FPS algorithm,
@@ -13,12 +14,23 @@ public sealed class FrameRateWindow
     private const double WindowMilliseconds = 1000.0;
     private const double StaleMilliseconds = 3000.0;
 
+    /// <summary>Frame-time deltas below this value are treated as duplicate swapchain bursts.</summary>
+    private const double MinValidFrameTimeMs = 0.2;
+
+    /// <summary>Capacity of the bounded ring buffer of recent valid inter-frame times (ms).</summary>
+    private const int FrameTimeBufferCapacity = 2000;
+
     private readonly long _windowTicks;
     private readonly long _staleTicks;
     private readonly Queue<long> _frameTimestamps = new();
+    private readonly Queue<double> _frameTimeBuffer = new();
     private long _latestFrameTimestamp;
     private long _lastReceivedTick = -1;
     private bool _hasLatest;
+    private long _lastValidFrameTimestamp;
+    private bool _hasValidFrame;
+    private double _sessionMaxFps;
+    private double[] _percentileScratch = Array.Empty<double>();
 
     public FrameRateWindow()
     {
@@ -58,6 +70,7 @@ public sealed class FrameRateWindow
 
         _lastReceivedTick = receivedTick;
         _frameTimestamps.Enqueue(timestamp);
+        UpdateFrameTimeState(timestamp);
         PruneExpired();
     }
 
@@ -70,6 +83,19 @@ public sealed class FrameRateWindow
     /// <returns>The average FPS over in-window frames, or null if stale or fewer than two frames exist.</returns>
     public double? ComputeFps(long now)
     {
+        return ComputeSnapshot(now)?.AverageFps;
+    }
+
+    /// <summary>
+    /// Compute the full frame telemetry snapshot: average FPS, session-wide max FPS,
+    /// 1% low, 0.1% low, average frame time, and the recent frame-time slice.
+    /// Duplicate swapchain bursts (frame-time deltas below 0.2 ms) are excluded from
+    /// frame-time deltas and percentiles.
+    /// </summary>
+    /// <param name="now">Current Stopwatch timestamp used only to detect stalled/idle processes.</param>
+    /// <returns>The snapshot, or null if stale or fewer than two valid frames exist.</returns>
+    public FrameTelemetrySnapshot? ComputeSnapshot(long now)
+    {
         if (!_hasLatest || _lastReceivedTick < 0)
             return null;
 
@@ -81,12 +107,13 @@ public sealed class FrameRateWindow
 
         PruneExpired();
 
-        if (_frameTimestamps.Count < 2)
+        List<long> validFrames = CollectValidFrameTimestamps();
+        if (validFrames.Count < 2)
             return null;
 
-        long minTimestamp = long.MaxValue;
-        long maxTimestamp = long.MinValue;
-        foreach (long timestamp in _frameTimestamps)
+        long minTimestamp = validFrames[0];
+        long maxTimestamp = validFrames[0];
+        foreach (long timestamp in validFrames)
         {
             if (timestamp < minTimestamp)
                 minTimestamp = timestamp;
@@ -98,10 +125,35 @@ public sealed class FrameRateWindow
         if (spanTicks <= 0)
             return null;
 
-        int intervals = _frameTimestamps.Count - 1;
+        int intervals = validFrames.Count - 1;
         double averageFrameTimeMs = (spanTicks * 1000.0 / Stopwatch.Frequency) / intervals;
+        if (averageFrameTimeMs <= 0)
+            return null;
 
-        return averageFrameTimeMs > 0 ? 1000.0 / averageFrameTimeMs : null;
+        double averageFps = 1000.0 / averageFrameTimeMs;
+
+        // Track the highest valid 1 s window AverageFps since the last Reset()/ResetSessionMax().
+        if (averageFps > _sessionMaxFps)
+            _sessionMaxFps = averageFps;
+
+        double onePercentLowFrameTimeMs = GetFrameTimePercentile(0.01);
+        if (double.IsNaN(onePercentLowFrameTimeMs))
+            onePercentLowFrameTimeMs = averageFrameTimeMs;
+
+        double pointOnePercentLowFrameTimeMs = GetFrameTimePercentile(0.001);
+        if (double.IsNaN(pointOnePercentLowFrameTimeMs))
+            pointOnePercentLowFrameTimeMs = averageFrameTimeMs;
+
+        return new FrameTelemetrySnapshot
+        {
+            AverageFps = averageFps,
+            MaxFps = _sessionMaxFps,
+            OnePercentLowFps = 1000.0 / onePercentLowFrameTimeMs,
+            PointOnePercentLowFps = 1000.0 / pointOnePercentLowFrameTimeMs,
+            AverageFrameTimeMs = averageFrameTimeMs,
+            RecentFrameTimesMs = _frameTimeBuffer.ToArray(),
+            HasData = true,
+        };
     }
 
     private void PruneExpired()
@@ -122,8 +174,108 @@ public sealed class FrameRateWindow
     public void Reset()
     {
         _frameTimestamps.Clear();
+        _frameTimeBuffer.Clear();
         _latestFrameTimestamp = 0;
         _lastReceivedTick = -1;
         _hasLatest = false;
+        _hasValidFrame = false;
+        _lastValidFrameTimestamp = 0;
+        _sessionMaxFps = 0;
+    }
+
+    /// <summary>
+    /// Reset the session-wide maximum FPS tracking. Frame accumulation is unaffected.
+    /// </summary>
+    public void ResetSessionMax()
+    {
+        _sessionMaxFps = 0;
+    }
+
+    /// <summary>Gets the highest valid 1 s window AverageFps observed since the last reset.</summary>
+    public double SessionMaxFps => _sessionMaxFps;
+
+    /// <summary>
+    /// Update the frame-time ring buffer for a frame arrival: frames whose inter-frame
+    /// delta is below <see cref="MinValidFrameTimeMs"/> are duplicate swapchain bursts
+    /// and are ignored (coalesced) rather than recorded as frame times.
+    /// </summary>
+    private void UpdateFrameTimeState(long timestamp)
+    {
+        if (!_hasValidFrame)
+        {
+            _lastValidFrameTimestamp = timestamp;
+            _hasValidFrame = true;
+            return;
+        }
+
+        double frameTimeMs = (timestamp - _lastValidFrameTimestamp) * 1000.0 / Stopwatch.Frequency;
+        if (frameTimeMs < MinValidFrameTimeMs)
+            return;
+
+        _frameTimeBuffer.Enqueue(frameTimeMs);
+        if (_frameTimeBuffer.Count > FrameTimeBufferCapacity)
+            _frameTimeBuffer.Dequeue();
+        _lastValidFrameTimestamp = timestamp;
+    }
+
+    /// <summary>
+    /// Collect frame timestamps from the queued stream, dropping duplicate bursts
+    /// (inter-frame deltas below <see cref="MinValidFrameTimeMs"/>).
+    /// </summary>
+    private List<long> CollectValidFrameTimestamps()
+    {
+        List<long> validFrames = new();
+        long? lastValidTimestamp = null;
+        foreach (long timestamp in _frameTimestamps)
+        {
+            if (lastValidTimestamp.HasValue)
+            {
+                double frameTimeMs = (timestamp - lastValidTimestamp.Value) * 1000.0 / Stopwatch.Frequency;
+                if (frameTimeMs < MinValidFrameTimeMs)
+                    continue;
+            }
+
+            validFrames.Add(timestamp);
+            lastValidTimestamp = timestamp;
+        }
+
+        return validFrames;
+    }
+
+    /// <summary>
+    /// Get a percentile of the buffered frame times (values sorted ascending).
+    /// <paramref name="fraction"/> is the fraction of the worst samples included
+    /// (0.01 for P99, 0.001 for P99.9): the returned value is the ceil(fraction*n)-th
+    /// largest frame time.
+    /// </summary>
+    private double GetFrameTimePercentile(double fraction)
+    {
+        int count = _frameTimeBuffer.Count;
+        if (count == 0)
+            return double.NaN;
+
+        EnsurePercentileScratchCapacity(count);
+        int copied = 0;
+        foreach (double frameTimeMs in _frameTimeBuffer)
+            _percentileScratch[copied++] = frameTimeMs;
+
+        Array.Sort(_percentileScratch, 0, copied);
+
+        int index = count - (int)Math.Ceiling(fraction * count);
+        if (index < 0)
+            index = 0;
+        if (index > count - 1)
+            index = count - 1;
+
+        return _percentileScratch[index];
+    }
+
+    private void EnsurePercentileScratchCapacity(int required)
+    {
+        if (_percentileScratch.Length >= required)
+            return;
+
+        int newCapacity = Math.Max(Math.Max(required, _percentileScratch.Length * 2), 16);
+        Array.Resize(ref _percentileScratch, newCapacity);
     }
 }

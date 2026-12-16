@@ -151,4 +151,158 @@ public sealed class FrameRateWindowTests
         window.AddFrame(baseTick + 5, baseTick + 1010);
         Assert.True(window.HasFrames);
     }
+
+    private static void AddFrameStream(FrameRateWindow window, params long[] timestamps)
+    {
+        for (int i = 0; i < timestamps.Length; i++)
+        {
+            window.AddFrame(timestamps[i], timestamps[i] + 10);
+        }
+    }
+
+    [Theory]
+    [InlineData(60)]
+    [InlineData(240)]
+    public void SteadyFrameStream_ComputesSnapshotStatistics(int fps)
+    {
+        var window = new FrameRateWindow();
+        int frameCount = 5;
+        double intervalMs = 1000.0 / fps;
+        long intervalTicks = Ticks(intervalMs);
+        long baseTick = Ticks(1_000_000.0);
+
+        var timestamps = new long[frameCount];
+        for (int i = 0; i < frameCount; i++)
+            timestamps[i] = baseTick + intervalTicks * i;
+
+        AddFrameStream(window, timestamps);
+
+        long now = timestamps[^1] + 110;
+        var snapshot = window.ComputeSnapshot(now);
+        Assert.NotNull(snapshot);
+        Assert.True(snapshot.HasData);
+
+        Assert.Equal(fps, snapshot.AverageFps, 1);
+        Assert.Equal(1000.0 / fps, snapshot.AverageFrameTimeMs, 2);
+        Assert.Equal(fps, snapshot.OnePercentLowFps, 1);
+        Assert.Equal(fps, snapshot.PointOnePercentLowFps, 1);
+        Assert.Equal(fps, snapshot.MaxFps, 1);
+        Assert.Equal(frameCount - 1, snapshot.RecentFrameTimesMs.Count);
+
+        foreach (double frameTimeMs in snapshot.RecentFrameTimesMs)
+            Assert.Equal(intervalMs, frameTimeMs, 2);
+
+        // ComputeFps delegates to ComputeSnapshot.
+        double? fpsFromCompute = window.ComputeFps(now);
+        Assert.NotNull(fpsFromCompute);
+        Assert.Equal(snapshot.AverageFps, fpsFromCompute.Value);
+    }
+
+    [Fact]
+    public void FrameStreamWithStutterSpikes_ReflectsLowPercentiles()
+    {
+        var window = new FrameRateWindow();
+        double intervalMs = 1000.0 / 120.0;
+        long intervalTicks = Ticks(intervalMs);
+        long baseTick = Ticks(1_000_000.0);
+        int frameCount = 100;
+
+        var timestamps = new long[frameCount + 1];
+        for (int i = 0; i < frameCount; i++)
+            timestamps[i] = baseTick + intervalTicks * i;
+        timestamps[frameCount] = baseTick + intervalTicks * (frameCount - 1) + Ticks(40.0);
+
+        AddFrameStream(window, timestamps);
+
+        long now = timestamps[^1] + 110;
+        var snapshot = window.ComputeSnapshot(now);
+        Assert.NotNull(snapshot);
+
+        // 100 frame-time deltas: 99 of ~8.33 ms and one 40 ms stutter spike.
+        Assert.Equal(100, snapshot.RecentFrameTimesMs.Count);
+        Assert.Equal(25.0, snapshot.OnePercentLowFps, 1);
+        Assert.Equal(25.0, snapshot.PointOnePercentLowFps, 1);
+        Assert.True(snapshot.AverageFps > snapshot.OnePercentLowFps);
+        Assert.True(snapshot.AverageFps > snapshot.PointOnePercentLowFps);
+    }
+
+    [Fact]
+    public void DuplicateBurst_DoesNotProduceBogusMaxFps()
+    {
+        var window = new FrameRateWindow();
+        long intervalTicks = Ticks(1000.0 / 60.0);
+        long baseTick = Ticks(1_000_000.0);
+        long[] timestamps =
+        {
+            baseTick,
+            baseTick,
+            baseTick + Ticks(0.1),
+            baseTick + intervalTicks,
+            baseTick + 2 * intervalTicks,
+        };
+
+        AddFrameStream(window, timestamps);
+
+        long now = timestamps[^1] + 110;
+        var snapshot = window.ComputeSnapshot(now);
+        Assert.NotNull(snapshot);
+
+        // Duplicate bursts (dt < 0.2 ms) are coalesced: only 2 valid deltas remain.
+        Assert.Equal(2, snapshot.RecentFrameTimesMs.Count);
+        Assert.True(snapshot.MaxFps <= 5000.0);
+        Assert.Equal(60.0, snapshot.AverageFps, 1);
+    }
+
+    [Fact]
+    public void ResetSessionMax_ClearsSessionMaxWithoutBreakingAccumulation()
+    {
+        var window = new FrameRateWindow();
+        long intervalTicks = Ticks(1000.0 / 60.0);
+        long baseTick = Ticks(1_000_000.0);
+
+        window.AddFrame(baseTick, baseTick + 10);
+        window.AddFrame(baseTick + intervalTicks, baseTick + 20);
+        window.AddFrame(baseTick + 2 * intervalTicks, baseTick + 30);
+
+        long now = baseTick + 40;
+        var snapshot = window.ComputeSnapshot(now);
+        Assert.NotNull(snapshot);
+        Assert.Equal(60.0, snapshot.MaxFps, 1);
+
+        window.ResetSessionMax();
+        Assert.Equal(0.0, window.SessionMaxFps);
+        Assert.True(window.HasFrames);
+
+        // Ongoing frame accumulation is unaffected by the session-max reset.
+        window.AddFrame(baseTick + 3 * intervalTicks, baseTick + 40);
+        var snapshot2 = window.ComputeSnapshot(baseTick + 50);
+        Assert.NotNull(snapshot2);
+        Assert.Equal(60.0, snapshot2.AverageFps, 1);
+    }
+
+    [Fact]
+    public void Reset_ClearsFrameTimeBufferAndSessionMax()
+    {
+        var window = new FrameRateWindow();
+        long intervalTicks = Ticks(1000.0 / 60.0);
+        long baseTick = Ticks(1_000.0);
+
+        window.AddFrame(baseTick, baseTick + 10);
+        window.AddFrame(baseTick + intervalTicks, baseTick + 20);
+        var snapshot = window.ComputeSnapshot(baseTick + 30);
+        Assert.NotNull(snapshot);
+        Assert.Single(snapshot.RecentFrameTimesMs);
+
+        window.Reset();
+        Assert.False(window.HasFrames);
+        Assert.Null(window.ComputeSnapshot(baseTick + 100));
+        Assert.Equal(0.0, window.SessionMaxFps);
+
+        // Accumulation restarts cleanly after reset.
+        window.AddFrame(baseTick, baseTick + 10);
+        window.AddFrame(baseTick + intervalTicks, baseTick + 20);
+        var snapshot2 = window.ComputeSnapshot(baseTick + 30);
+        Assert.NotNull(snapshot2);
+        Assert.Single(snapshot2.RecentFrameTimesMs);
+    }
 }
