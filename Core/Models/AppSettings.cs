@@ -8,6 +8,14 @@ using System.Text.Json.Serialization;
 /// </summary>
 public class AppSettings
 {
+    /// <summary>Default polling interval in milliseconds (1000).</summary>
+    public const int DefaultPollingIntervalMs = 1000;
+
+    /// <summary>Supported polling intervals in milliseconds.</summary>
+    public static readonly int[] SupportedPollingIntervals = { 250, 500, 1000 };
+
+    private int _pollingIntervalMs = DefaultPollingIntervalMs;
+
     /// <summary>
     /// Application theme (Dark, Light, System).
     /// </summary>
@@ -129,6 +137,45 @@ public class AppSettings
     public int HotkeyKey { get; set; } = 0x46; // VK_F
 
     /// <summary>
+    /// Polling interval in milliseconds (250, 500, or 1000; default 1000).
+    /// Invalid values are normalized to the nearest supported interval.
+    /// </summary>
+    public int PollingIntervalMs
+    {
+        get => _pollingIntervalMs;
+        set => _pollingIntervalMs = NormalizePollingIntervalMs(value);
+    }
+
+    /// <summary>
+    /// Normalizes a polling interval to a supported value: 250, 500, or 1000.
+    /// Invalid values are mapped to the nearest supported interval.
+    /// </summary>
+    /// <param name="intervalMs">The raw interval, in milliseconds.</param>
+    /// <returns>One of 250, 500, or 1000.</returns>
+    public static int NormalizePollingIntervalMs(int intervalMs)
+    {
+        foreach (int supported in SupportedPollingIntervals)
+        {
+            if (intervalMs == supported)
+            {
+                return intervalMs;
+            }
+        }
+
+        if (intervalMs < 375)
+        {
+            return 250;
+        }
+
+        if (intervalMs < 750)
+        {
+            return 500;
+        }
+
+        return 1000;
+    }
+
+    /// <summary>
     /// Reset all settings to factory defaults.
     /// </summary>
     public void ResetToDefaults()
@@ -157,6 +204,7 @@ public class AppSettings
         PixelShiftIntervalMinutes = 2;
         HotkeyModifiers = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
         HotkeyKey = 0x46;
+        PollingIntervalMs = DefaultPollingIntervalMs;
     }
 
     /// <summary>
