@@ -3,8 +3,8 @@
 This roadmap expands Kestrel from a single-readout FPS counter into a modular, anti-cheat-safe performance overlay while preserving its MVVM/DI architecture, Fluent Design UI, and lightweight footprint.
 
 > [!IMPORTANT]
-> **Designed for Local AI Execution (Qwen4 / Qwen3.8)**
-> Every task below is scoped to **1–3 files** with explicit inputs, outputs, and CLI verification commands so a local model can complete each task in a fresh context without hitting reconsideration loops or overflowing `num_ctx`.
+> **Designed for Local Agentic Execution (Claude Code + Flint 1.1)**
+> Every task below is scoped to **1–4 files** with explicit inputs, codebase constraints, and CLI verification commands, and has a matching standalone prompt file in [`prompts/`](prompts/). Using Claude Code backed locally by Flint 1.1 gives the model file-reading, search, edit, and `dotnet` execution tools—while tight scoping and one-task-per-session keep Flint 1.1 fast, accurate, and well within local context limits.
 
 ---
 
@@ -20,7 +20,7 @@ flowchart LR
 ```
 
 ### Three-Level Appearance & Threshold Cascade
-Settings resolve uniformly through one pure helper (`StyleResolver`) with no per-metric `if/else` sprawl:
+Settings resolve uniformly through one pure helper (`MetricStyleResolver`) with no per-metric `if/else` sprawl:
 
 ```mermaid
 flowchart TD
@@ -33,13 +33,14 @@ flowchart TD
 
 ---
 
-## Local-AI Execution Protocol (Per Task)
+## Local Agentic Execution Protocol (Claude Code + Flint 1.1)
 
-When handing a task from this plan to Qwen4 or Qwen3.8:
-1. **Start a fresh chat per task** (`P2.1`, `P2.2`, etc.) — do not carry failed debugging history across tasks.
-2. **Pass only the task block + referenced files** in the prompt; remind it to follow [AGENTS.md](AGENTS.md).
-3. **Require passing verification before moving on:** `dotnet test` (once Phase 1 adds `Kestrel.Tests`) + `dotnet build -c Release --no-restore`.
-4. **Publish at the end of each phase** using the canonical command in [AGENTS.md](AGENTS.md):
+When handing a task from this plan to **Claude Code** running **Flint 1.1** locally:
+1. **Start a fresh Claude Code session per task** (`claude` or `/clear`) so Flint 1.1 starts with a clean context window and never carries stale debugging loops across tasks.
+2. **Pass the task's markdown prompt file** (e.g., `prompts/P1.1-kestrel-tests.md` or `@prompts/P1.1-kestrel-tests.md`). Each prompt already points to [AGENTS.md](AGENTS.md), lists exact target files, and embeds Kestrel invariants.
+3. **Verify incrementally:** Have Claude Code read only the listed files, implement the minimal change, and immediately run `dotnet test` (once `P1.1` creates `Kestrel.Tests`) + `dotnet build -c Release --no-restore`. Follow the `AGENTS.md` rule: stop after **two failed build/test attempts** rather than looping.
+4. **Record completion in the task's prompt file:** Before finishing the session, the agent must update that task's markdown file under `prompts/` (`Status: Completed` + `## Completion Notes` with files modified, verification commands run, and any notes for downstream tasks — or delete the file if you prefer a zero-backlog directory).
+5. **Publish at the end of each phase** using the canonical command in [AGENTS.md](AGENTS.md):
    ```powershell
    dotnet publish -c Release -r win-x64 --self-contained false -o artifacts/publish
    ```
@@ -51,41 +52,47 @@ When handing a task from this plan to Qwen4 or Qwen3.8:
 Establish automated tests and the extensible settings/telemetry contracts first so later UI and metric tasks never break existing persistence or polling.
 
 ### Task P1.1 — Add `Kestrel.Tests` xUnit Project
-- **Goal:** Give local models fast, deterministic `dotnet test` verification for pure logic without launching WPF or elevated ETW sessions.
-- **Files:** `[NEW] tests/Kestrel.Tests/Kestrel.Tests.csproj` (`net11.0-windows10.0.19041.0`), `[NEW] tests/Kestrel.Tests/FrameRateWindowTests.cs`, optionally `Kestrel.sln`.
-- **Scope:** Port the synthetic `FrameRateWindow` lag/staleness/reset/duplicate checks into xUnit tests. Exclude `tests/**` or `artifacts/**` cleanly if needed in [Kestrel.csproj](Kestrel.csproj).
-- **Verify:** `dotnet test tests/Kestrel.Tests/Kestrel.Tests.csproj` passes.
+- **Prompt:** [prompts/P1.1-kestrel-tests.md](prompts/P1.1-kestrel-tests.md)
+- **Goal:** Give Claude Code + Flint 1.1 fast, deterministic `dotnet test` verification for pure logic without launching the WPF app or elevated ETW sessions.
+- **Files:** `[NEW] tests/Kestrel.Tests/Kestrel.Tests.csproj` (`net11.0-windows10.0.19041.0` with `<UseWPF>true</UseWPF>` and `<UseWindowsForms>true</UseWindowsForms>` to match `Kestrel.csproj`), `[NEW] tests/Kestrel.Tests/FrameRateWindowTests.cs`, [Kestrel.csproj](Kestrel.csproj) (add `tests/**` to `<DefaultItemExcludes>`), optionally `Kestrel.sln`.
+- **Scope:** Create xUnit tests for `FrameRateWindow` covering sliding 1 s FPS math, ETW timestamp lag anchoring (`receivedTick` vs lagging `timestamp`), 3 s staleness auto-reset, out-of-order/older-than-window timestamps, fewer-than-2-frames edge cases, and `Reset()`.
+- **Verify:** `dotnet test tests/Kestrel.Tests/Kestrel.Tests.csproj` passes and `dotnet build Kestrel.csproj -c Release` succeeds cleanly.
 
 ### Task P1.2 — Configurable Poll Interval & Provider Lifecycle Gating
+- **Prompt:** [prompts/P1.2-poll-interval-and-gating.md](prompts/P1.2-poll-interval-and-gating.md)
 - **Goal:** Allow `250 ms` / `500 ms` / `1000 ms` telemetry refresh rates and stop disabled providers so unused metrics consume zero CPU.
-- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Services/TelemetryEngine.cs](Services/TelemetryEngine.cs), `[NEW] tests/Kestrel.Tests/TelemetryEngineTests.cs`.
+- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Services/TelemetryEngine.cs](Services/TelemetryEngine.cs), [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), `[NEW] tests/Kestrel.Tests/TelemetryEngineTests.cs`.
 - **Scope:**
-  - Add `PollingIntervalMs` (`250`, `500`, `1000`, default `1000`) to `AppSettings`.
-  - Allow `TelemetryEngine` to restart or reconfigure its `PeriodicTimer` when `PollingIntervalMs` changes, and keep a clean `TryGetCurrentValue` snapshot per provider ID.
-  - Keep `FpsMetricProvider`'s `500 ms` debounce guard aligned when poll interval is `250 ms` (make minimum poll debounce `Math.Min(200, pollIntervalMs / 2)` or pass/configure it).
-- **Verify:** Unit tests pass for interval changes and disabled-provider skipping.
+  - Add `PollingIntervalMs` (`250`, `500`, `1000`, default `1000`, clamped/validated) to `AppSettings`.
+  - Inject `SettingsService` (or a testable interval/change seam) into `TelemetryEngine` so its `PeriodicTimer` updates when `PollingIntervalMs` changes, keeps `TryGetCurrentValue` accurate per provider ID, and supports headless unit tests when `Application.Current` is null.
+  - Replace the hardcoded `500 ms` debounce in `FpsMetricProvider.UpdateFps()` with a configurable minimum poll debounce (e.g., `Math.Min(200, pollIntervalMs / 2)`) so `250 ms` polling works without returning stale cached values.
+  - Ensure disabled providers (`IsEnabled == false`) are not polled and stopped cleanly.
+- **Verify:** Unit tests pass for interval configuration/changes, disabled-provider skipping, and `FpsMetricProvider` debounce behavior.
 
 ### Task P1.3 — Hierarchical Appearance & Threshold Data Models + Migration
+- **Prompt:** [prompts/P1.3-appearance-models-and-migration.md](prompts/P1.3-appearance-models-and-migration.md)
 - **Goal:** Model the 3-level style cascade (Master → Section → Metric) and customizable color-coded thresholds with zero breaking changes to existing `%AppData%\Kestrel\settings.json` files.
 - **Files:** `[NEW] Core/Models/MetricAppearanceModels.cs`, [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Services/SettingsService.cs](Services/SettingsService.cs), `[NEW] tests/Kestrel.Tests/SettingsMigrationTests.cs`.
 - **Scope:**
-  - Define immutable/clean records & classes:
+  - Define clean models/records:
     - `MetricSectionId` (`Fps`, `Cpu`, `Gpu`, `Memory`)
-    - `MetricId` (stable string keys matching provider IDs, e.g., `fps.avg`, `fps.max`, `fps.low1`, `fps.low01`, `fps.frametime`, `cpu.load`, `cpu.temp`, `gpu.load`, `gpu.temp`, `mem.vram`, `mem.ram`)
+    - `MetricIds` constants matching stable provider keys (`fps.avg`, `fps.max`, `fps.low1`, `fps.low01`, `fps.frametime`, `cpu.load`, `cpu.temp`, `gpu.load`, `gpu.temp`, `mem.vram`, `mem.ram`)
     - `AppearanceStyle` (`FontColor`, `TextOpacity`, `BackgroundColor`, `BackgroundOpacity`, `ColorMode`, `Thresholds`)
-    - `ThresholdRule` / `ColorThresholdConfig` (ordered breakpoints + hex colors, e.g., Low/Warn/Good or Normal/Warm/Hot depending on polarity `HigherIsBetter` vs `LowerIsBetter`)
-    - `SectionAppearanceSettings` (`UseMasterStyle` bool, `OverrideChildMetrics` bool, `Style`, `Dictionary<string, MetricAppearanceConfig> Metrics`)
-  - Add `ControlAllSectionsTogether` (bool, default `true`), `MasterAppearance` (`AppearanceStyle`), and `Sections` dictionary on `AppSettings`.
-  - On load in `SettingsService`, if a legacy `settings.json` has no `Sections`, seed `MasterAppearance` and default section/metric definitions from the legacy `FontColor`/`BackgroundColor`/opacity properties automatically.
-- **Verify:** Unit tests verify loading legacy JSON preserves existing colors/opacities and populates defaults cleanly.
+    - `ThresholdPolarity` (`HigherIsBetter`, `LowerIsBetter`), `ThresholdRule` / `ColorThresholdConfig`
+    - `MetricAppearanceConfig` (`IsEnabled`, `ShowLabel`, `Style`) and `SectionAppearanceSettings` (`UseMasterStyle`, `OverrideChildMetrics`, `Style`, `Dictionary<string, MetricAppearanceConfig> Metrics`)
+  - Add `ControlAllSectionsTogether` (bool, default `true`), `MasterAppearance` (`AppearanceStyle`), and `Sections` dictionary on `AppSettings` (updated in `ResetToDefaults()` too).
+  - Add an optional `string? settingsPath = null` constructor parameter on `SettingsService` for isolated unit testing, and migrate legacy `settings.json` files lacking `Sections` by seeding `MasterAppearance` and default sections/metrics from legacy `FontColor`/`BackgroundColor`/opacity properties.
+- **Verify:** Unit tests verify loading legacy JSON in a temp directory preserves existing colors/opacities and populates defaults cleanly.
 
-### Task P1.4 — Pure `StyleResolver` & `ThresholdColorResolver` Helpers
+### Task P1.4 — Pure `MetricStyleResolver` & Threshold Color Helpers
+- **Prompt:** [prompts/P1.4-style-resolver.md](prompts/P1.4-style-resolver.md)
 - **Goal:** Centralize style inheritance and threshold evaluation into pure static/service helpers so ViewModels never duplicate resolution logic.
 - **Files:** `[NEW] Services/MetricStyleResolver.cs`, `[NEW] tests/Kestrel.Tests/MetricStyleResolverTests.cs`.
 - **Scope:**
-  - `ResolveEffectiveStyle(AppSettings settings, MetricSectionId section, string metricId)` implements: Master toggle ON → `MasterAppearance`; Section toggle ON → Section `Style`; else Metric's own `Style`.
-  - `ResolveEffectiveTextColor(AppearanceStyle style, double value, ThresholdDirection direction)` handles static hex color vs custom threshold breakpoints (e.g., `< 30` Red, `30–59` Yellow, `>= 60` Green for FPS; inverted polarity for Frame Time / Temps / Usage).
-- **Verify:** Comprehensive unit tests for all 3 cascade levels and both threshold polarities.
+  - `ResolveEffectiveStyle(AppSettings settings, MetricSectionId section, string metricId)` implements: Master toggle ON → `MasterAppearance`; Section toggle ON → Section `Style`; else Metric's own `Style` (with safe defaults if a key is missing).
+  - `ResolveEffectiveTextColor(AppearanceStyle style, double value, ThresholdPolarity polarity)` handles static hex color vs custom threshold breakpoints (e.g., `< 30` `#FF453A`, `30–59` `#FFD60A`, `>= 60` `#32D74B` for `HigherIsBetter`; inverted polarity for Frame Time / Temps / Usage).
+  - Keep return values as pure strings/records (no WPF `Brush` allocations) so resolution stays fast and unit-testable without an STA thread.
+- **Verify:** Comprehensive unit tests for all 3 cascade levels, missing-key fallbacks, and both threshold polarities.
 
 ---
 
@@ -94,36 +101,42 @@ Establish automated tests and the extensible settings/telemetry contracts first 
 Build on [FrameRateWindow](Metrics/FrameRateWindow.cs) and [FpsMetricProvider](Metrics/FpsMetricProvider.cs) without adding duplicate ETW sessions.
 
 ### Task P2.1 — Frame Statistics Computation (`Avg`, `Max`, `1% Low`, `0.1% Low`, `Frametime ms`)
+- **Prompt:** [prompts/P2.1-frame-statistics.md](prompts/P2.1-frame-statistics.md)
 - **Goal:** Compute full frame-time metrics from the existing QPC timestamp stream in one pass.
-- **Files:** `[NEW] Core/Models/FrameTelemetrySnapshot.cs`, [Metrics/FrameRateWindow.cs](Metrics/FrameRateWindow.cs), `[NEW] tests/Kestrel.Tests/FrameRateWindowTests.cs`.
+- **Files:** `[NEW] Core/Models/FrameTelemetrySnapshot.cs`, [Metrics/FrameRateWindow.cs](Metrics/FrameRateWindow.cs), [tests/Kestrel.Tests/FrameRateWindowTests.cs](tests/Kestrel.Tests/FrameRateWindowTests.cs).
 - **Scope:**
-  - Return a `FrameTelemetrySnapshot` (`AverageFps`, `MaxFps`, `OnePercentLowFps`, `PointOnePercentLowFps`, `AverageFrameTimeMs`, `RecentFrameTimesMs` slice) from `FrameRateWindow`.
-  - Compute **Session-Wide Max FPS**: track the highest valid 1 s window / smoothed peak FPS across the active target session, automatically resetting when the tracked process PID changes/exits and exposing a `ResetSessionMax()` method (wired to a reset button/hotkey). *Note: filtering sub-millisecond duplicate swapchain bursts (`dt < 0.2 ms`) avoids bogus `9999+ FPS` spikes.*
-  - Compute **1% Low** and **0.1% Low** FPS via standard PresentMon-style percentile of frame times in a larger sample ring buffer (e.g., last 1,000–2,000 frame times or 10 s history so 0.1% low has meaningful sample depth!).
-- **Verify:** Deterministic unit tests with synthetic frame-time distributions (steady 60 FPS, steady 240 FPS, 120 FPS with periodic 40 ms stutter spikes).
+  - Return a `FrameTelemetrySnapshot` (`AverageFps`, `MaxFps`, `OnePercentLowFps`, `PointOnePercentLowFps`, `AverageFrameTimeMs`, `RecentFrameTimesMs`) from `FrameRateWindow.ComputeSnapshot(long now)` while preserving `ComputeFps(long now)`.
+  - Compute **Session-Wide Max FPS**: track the highest valid 1 s window FPS across the active target session, automatically resetting when the tracked process changes/exits and exposing `ResetSessionMax()`. Filter sub-millisecond duplicate swapchain bursts (`dt < 0.2 ms`) so they don't produce bogus `9999+ FPS` spikes.
+  - Compute **1% Low** and **0.1% Low** FPS via PresentMon-style high-percentile frame time (`P99` / `P99.9` converted via `1000.0 / frametimeMs`) over a larger fixed-capacity ring buffer (e.g., 1,000–2,000 frame deltas) for meaningful `0.1%` depth.
+- **Verify:** Deterministic unit tests with synthetic frame-time distributions (steady 60 FPS, steady 240 FPS, 120 FPS with periodic 40 ms stutter spikes, duplicate burst filtering, session max reset).
 
 ### Task P2.2 — Multi-Metric Exposure from Single ETW Session
-- **Goal:** Expose `fps.avg`, `fps.max`, `fps.low1`, `fps.low01`, and `fps.frametime` through `IMetricProvider` backed by the single existing `FpsMetricProvider` ETW session.
-- **Files:** `[NEW] Metrics/FrameTelemetryHub.cs` (or extend `FpsMetricProvider` + lightweight adapter providers in `Metrics/FrameDerivedMetricProviders.cs`), [App.xaml.cs](App.xaml.cs).
+- **Prompt:** [prompts/P2.2-multi-metric-etw-exposure.md](prompts/P2.2-multi-metric-etw-exposure.md)
+- **Goal:** Expose `fps.avg`, `fps.max`, `fps.low1`, `fps.low01`, and `fps.frametime` through `IMetricProvider` backed by the single existing `Kestrel-ETW-Session`.
+- **Files:** [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), `[NEW] Metrics/FrameDerivedMetricProviders.cs`, [App.xaml.cs](App.xaml.cs), `[NEW] tests/Kestrel.Tests/FrameDerivedMetricProvidersTests.cs`.
 - **Scope:**
-  - Keep **exactly one** `Kestrel-ETW-Session` ETW trace (`FpsMetricProvider` / `FrameTelemetryHub`) registered as a singleton; lightweight `IMetricProvider` wrappers (`MaxFpsMetricProvider`, `Low1FpsMetricProvider`, `Low01FpsMetricProvider`, `FrameTimeMetricProvider`) read from the latest snapshot without spawning extra threads or ETW sessions.
-  - Only keep the ETW session active if at least one FPS-section metric is enabled.
-- **Verify:** `dotnet build` and unit test with a mocked/driven snapshot provider verifying all 5 IDs update in one poll cycle.
+  - Keep **exactly one** `Kestrel-ETW-Session` ETW trace inside `FpsMetricProvider` registered as a singleton; forward `IMetricProvider` registrations in `App.xaml.cs` to that single instance and register lightweight `IMetricProvider` adapter providers (`MaxFpsMetricProvider`, `Low1FpsMetricProvider`, `Low01FpsMetricProvider`, `FrameTimeMetricProvider`) that read from the shared `FrameTelemetrySnapshot` without spawning extra threads or ETW sessions.
+  - Keep the ETW session active only if at least one FPS-section metric is enabled; expose `ResetSessionMax()` cleanly.
+  - Preserve `"FpsMetricProvider"` compatibility or update `OverlayViewModel` references cleanly if `FpsMetricProvider.Id` transitions to `"fps.avg"` (keep `OverlayViewModel` working cleanly either way until `P3.1`).
+- **Verify:** `dotnet build` and unit tests with a snapshot source verifying all 5 metric IDs and ETW lifecycle gating.
 
 ### Task P2.3 — Smarter Process Targeting (Process Name Persistence, UWP & Non-DXGI Fallback)
+- **Prompt:** [prompts/P2.3-smarter-process-targeting.md](prompts/P2.3-smarter-process-targeting.md)
 - **Goal:** Make target tracking survive game restarts, handle Microsoft Store/Game Pass games, and cover OpenGL/legacy APIs safely.
-- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Interop/Win32Native.cs](Interop/Win32Native.cs), [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs).
+- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Interop/Win32Native.cs](Interop/Win32Native.cs), [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs), `[NEW] tests/Kestrel.Tests/ProcessTargetingTests.cs`.
 - **Scope:**
-  - Store `ManualTargetProcessName` alongside `ManualTargetPid`; in `ResolveTargetPid()`, re-match by process name if the saved PID exits.
-  - For UWP (`ApplicationFrameHost.exe`), enumerate child windows via `EnumChildWindows` in `Win32Native` to find the hosted `CoreWindow` PID (`Windows.UI.Core.CoreWindow`) so Auto mode tracks Store/Game Pass games.
-  - Add an opt-in or fallback `DxgKrnl` (`802EC45A-1E99-4B83-9920-87C98277BA9D`) window dictionary used **only** when the active `targetPid` has zero DXGI events (`_dxgiWindows` empty/stale), avoiding double-counting DXGI games.
-- **Verify:** Unit tests for process-name resolution fallback and non-DXGI fallback selection logic; `dotnet build` succeeds cleanly.
+  - Store `ManualTargetProcessName` alongside `ManualTargetPid`; in `ResolveTargetPid()`, re-match by process name if the saved PID has exited.
+  - For UWP (`ApplicationFrameHost.exe`), enumerate child windows via `EnumChildWindows` in `Win32Native` to locate the hosted `Windows.UI.Core.CoreWindow` PID so Auto mode tracks Store/Game Pass games.
+  - Add a `DxgKrnl` (`802EC45A-1E99-4B83-9920-87C98277BA9D`) window dictionary used **only** as a fallback when the active `targetPid` has zero active DXGI events (`_dxgiWindows` missing/stale), avoiding double-counting DXGI games.
+  - Isolate target-resolution logic behind a testable helper/seam so unit tests run without live OS windows.
+- **Verify:** Unit tests for process-name fallback, UWP child-window selection, and DXGI-before-DxgKrnl precedence; `dotnet build` succeeds cleanly.
 
 ### Task P2.4 — Frame-Time Sparkline Data Buffer
+- **Prompt:** [prompts/P2.4-frametime-sparkline-buffer.md](prompts/P2.4-frametime-sparkline-buffer.md)
 - **Goal:** Prepare a zero-allocation fixed-size ring buffer of normalized frame times for the optional overlay sparkline.
 - **Files:** `[NEW] Core/Models/FrameGraphSeries.cs`, [Metrics/FrameRateWindow.cs](Metrics/FrameRateWindow.cs), `[NEW] tests/Kestrel.Tests/FrameGraphSeriesTests.cs`.
-- **Scope:** Store the last ~60–120 frame times (in ms) in a reusable ring buffer and generate normalized `(x, y)` coordinates or WPF `PointCollection` efficiently on update.
-- **Verify:** Unit tests verify ring wraparound, empty state, and scale clamping (e.g., `0–50 ms` ceiling).
+- **Scope:** Store the last ~60–120 frame times (in ms) in a reusable ring buffer and emit normalized `(double X, double Y)` coordinates in `[0, 1]` (or target viewport bounds) efficiently without WPF UI dependencies.
+- **Verify:** Unit tests verify ring wraparound, empty/single-sample state, and scale clamping (e.g., `0–50 ms` ceiling).
 
 ---
 
@@ -132,93 +145,112 @@ Build on [FrameRateWindow](Metrics/FrameRateWindow.cs) and [FpsMetricProvider](M
 Upgrade `OverlayWindow` and `MainWindow` cleanly **before** plugging in CPU/GPU/Memory providers so adding new metrics later requires minimal UI wiring.
 
 ### Task P3.1 — Data-Driven Overlay Metric & Section ViewModels
+- **Prompt:** [prompts/P3.1-overlay-section-viewmodels.md](prompts/P3.1-overlay-section-viewmodels.md)
 - **Goal:** Replace the single hardcoded `FpsText` property in `OverlayViewModel` with observable `OverlaySectionViewModel` and `OverlayMetricItemViewModel` collections.
 - **Files:** `[NEW] ViewModels/OverlayMetricItemViewModel.cs`, `[NEW] ViewModels/OverlaySectionViewModel.cs`, [ViewModels/OverlayViewModel.cs](ViewModels/OverlayViewModel.cs), `[NEW] tests/Kestrel.Tests/OverlayViewModelTests.cs`.
 - **Scope:**
-  - Each `OverlayMetricItemViewModel` binds `Label`, `FormattedValue`, `Unit`, `IsVisible`, `FontColorBrush`, `BackgroundColorBrush`, `TextOpacityValue`, and `ShowSparkline`.
-  - Updates marshal cleanly on the Dispatcher only for visible metrics whose value/color changed, avoiding unnecessary allocations or property churn at high FPS.
-  - Uses `MetricStyleResolver` from Phase 1 so Master / Section / Metric overrides apply live.
-- **Verify:** Unit tests confirm toggling `ControlAllSectionsTogether`, section toggles, and individual metric overrides updates `OverlayMetricItemViewModel` brushes/visibility immediately.
+  - Each `OverlayMetricItemViewModel` binds `MetricId`, `Label`, `FormattedValue`, `Unit`, `IsVisible`, `ShowLabel`, `FontColorBrush`, `BackgroundColorBrush`, `TextOpacityValue`, and `ShowSparkline` / sparkline points.
+  - Update only visible metrics whose formatted value or resolved brush changed, keeping frozen WPF brushes and preserving existing `OverlayWindow` properties (`OverlayPadding`, `PixelShiftOffsetX/Y`, `Anchor`, `CustomOffsetX/Y`, `IsPositionUnlocked`, `FontSize`, `FontWeight`).
+  - Use `MetricStyleResolver` so Master / Section / Metric overrides apply live.
+- **Verify:** STA unit tests confirm toggling `ControlAllSectionsTogether`, section toggles, and individual metric overrides updates `OverlayMetricItemViewModel` brushes/visibility immediately.
 
 ### Task P3.2 — Modular `OverlayWindow` Layout (Horizontal / Vertical + Sparkline)
+- **Prompt:** [prompts/P3.2-modular-overlay-layout.md](prompts/P3.2-modular-overlay-layout.md)
 - **Goal:** Render enabled sections/metrics with per-metric pill backgrounds, text colors, opacities, configurable layout orientation, and optional frametime sparkline.
-- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Views/OverlayWindow.xaml](Views/OverlayWindow.xaml), [Views/OverlayWindow.xaml.cs](Views/OverlayWindow.xaml.cs).
+- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Views/OverlayWindow.xaml](Views/OverlayWindow.xaml), [Views/OverlayWindow.xaml.cs](Views/OverlayWindow.xaml.cs), `[NEW] tests/Kestrel.Tests/OverlayWindowTests.cs`.
 - **Scope:**
-  - Bind an `ItemsControl` to `OverlayViewModel.Sections` (each section renders enabled `Metrics` as styled `Border` + `TextBlock` pairs, supporting `Horizontal` and `Vertical` layout modes).
-  - Add an optional lightweight `Polyline` / `Path` bound to the frametime sparkline points inside the FPS section.
+  - Add `OverlayLayoutOrientation` (`Horizontal`, `Vertical`) to `AppSettings` and expose it on `OverlayViewModel`.
+  - Bind an `ItemsControl` to `OverlayViewModel.Sections` (each section renders enabled `Metrics` as styled `Border` + `TextBlock` pairs in horizontal or vertical stack layout).
+  - Add an optional lightweight `Polyline` bound to the frametime sparkline `PointCollection` inside the FPS section.
   - Ensure `SizeChanged` continues calling `UpdatePosition()` without flicker and `OverlayWindow` stays strictly isolated from `MainWindow` Fluent theme switches.
 - **Verify:** Build + headless STA WPF test asserting layout orientation switches, per-metric `Background`/`Foreground` isolation, and Light/Dark `MainWindow` theme independence.
 
 ### Task P3.3 — Reusable Fluent `StyleAppearanceEditor` Control
-- **Goal:** Build one reusable Fluent Design `UserControl` for editing Background Color, Text Color, Background Opacity, Text Opacity, Dynamic Color toggle, and Custom Thresholds—avoiding duplicate XAML across 4 sections and 10+ metrics.
-- **Files:** `[NEW] ViewModels/StyleEditorViewModel.cs`, `[NEW] Views/Controls/StyleAppearanceEditor.xaml`, `[NEW] Views/Controls/StyleAppearanceEditor.xaml.cs`.
+- **Prompt:** [prompts/P3.3-style-appearance-editor.md](prompts/P3.3-style-appearance-editor.md)
+- **Goal:** Build one reusable Fluent Design `UserControl` for editing Background Color, Text Color, Background Opacity, Text Opacity, Dynamic Color toggle, and Custom Thresholds—avoiding duplicate XAML across 4 sections and 11 metrics.
+- **Files:** `[NEW] ViewModels/StyleEditorViewModel.cs`, `[NEW] Views/Controls/StyleAppearanceEditor.xaml`, `[NEW] Views/Controls/StyleAppearanceEditor.xaml.cs`, `[NEW] tests/Kestrel.Tests/StyleAppearanceEditorTests.cs`.
 - **Scope:**
-  - Match existing `MainWindow.xaml` Fluent controls (`Button` with `{DynamicResource ControlStrokeColorDefaultBrush}` color swatch, `Slider` + `TextBox` opacity controls, `CheckBox` / `ui:ToggleSwitch`, and a compact threshold editor row for Low / Mid / High values & colors).
-  - Supports Dark, Light, and System themes cleanly via `DynamicResource` brushes only.
-- **Verify:** `dotnet build` cleanly + visual-tree test verifying Light/Dark switching on `StyleAppearanceEditor`.
+  - Match existing [MainWindow.xaml](Views/MainWindow.xaml) Fluent controls (`Button` with `{DynamicResource ControlStrokeColorDefaultBrush}` color swatch, `Slider` + `TextBox` opacity controls, `CheckBox` / `ui:ToggleSwitch`, and a compact threshold editor row for Low / Mid / High values & colors).
+  - Support Dark, Light, and System themes strictly via `{DynamicResource ...}` brushes (never hardcoded `#FFFFFF`/`#000000`).
+- **Verify:** `dotnet build` cleanly + headless STA test verifying binding updates and Light/Dark theme resource compatibility on `StyleAppearanceEditor`.
 
 ### Task P3.4 — Sectioned Customization UI in `MainWindow` (FPS, CPU, GPU, VRAM + System RAM)
+- **Prompt:** [prompts/P3.4-sectioned-main-window-ui.md](prompts/P3.4-sectioned-main-window-ui.md)
 - **Goal:** Organize `MainWindow.xaml` into clean Fluent sections matching the user's exact customization hierarchy.
-- **Files:** [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml).
+- **Files:** [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml), `[NEW] tests/Kestrel.Tests/MainViewModelTests.cs`.
 - **Scope:**
-  - Top-level **Master Appearance** card with a **"Control All Sections Together"** toggle (when ON, expands/activates the global `StyleAppearanceEditor` and dims/collapses per-section/metric style overrides).
+  - Top-level **Master Appearance** card with a **"Control All Sections Together"** toggle (when ON, activates the global `StyleAppearanceEditor` and disables/collapses per-section/metric style overrides).
   - Dedicated **Section Expanders** (`FPS`, `CPU`, `GPU`, `Memory (VRAM + RAM)`), each containing:
-    - Enable/disable checkboxes for each metric in the section (including a **Reset Session Max** action in the FPS section)
+    - Enable/disable checkboxes for each metric in the section (including a **Reset Session Max** button in the FPS section and a **Polling Rate** selector `250 ms` / `500 ms` / `1000 ms`)
     - A **"Control Entire Section Together"** toggle (active when Master toggle is OFF) with the section `StyleAppearanceEditor`
     - Expandable/collapsible per-metric rows with individual `StyleAppearanceEditor` controls when the section toggle is OFF.
-  - Keep existing General, Position, OLED Pixel Shift, and Hotkey `Expander` cards on the existing scrollable `MainWindow` layout (collapsed by default for secondary cards so the page stays fast to scan).
-- **Verify:** `dotnet build` + headless WPF test checking bindings, toggle enable/disable states, and Light/Dark theme consistency across all sections.
+  - Keep existing General, Position, OLED Pixel Shift, and Hotkey `Expander` cards on the scrollable `MainWindow` layout (collapsed by default for secondary cards so the page stays fast to scan).
+- **Verify:** `dotnet build` + headless STA test checking bindings, toggle enable/disable states, and Light/Dark theme consistency across all sections.
 
 ---
 
 ## Phase 4 — Hardware Metric Providers (CPU, GPU, VRAM + System RAM)
 
-Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetricProvider.cs) with zero kernel driver dependencies so anti-cheat compatibility remains intact.
+Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetricProvider.cs) with zero kernel driver dependencies by default so anti-cheat compatibility remains intact.
 
 ### Task P4.1 — `CpuLoadMetricProvider` (`cpu.load`)
+- **Prompt:** [prompts/P4.1-cpu-load-provider.md](prompts/P4.1-cpu-load-provider.md)
 - **Goal:** Low-overhead system CPU utilization `%` using Win32 `GetSystemTimes`.
 - **Files:** [Interop/Win32Native.cs](Interop/Win32Native.cs), `[NEW] Metrics/CpuLoadMetricProvider.cs`, [App.xaml.cs](App.xaml.cs), `[NEW] tests/Kestrel.Tests/CpuLoadMetricProviderTests.cs`.
-- **Scope:** Compute `(total - idle) / total * 100` across poll deltas; handle first-sample warm-up (`0`) and integer wraparound safely.
+- **Scope:** Compute `(total - idle) / total * 100` across poll deltas; handle first-sample warm-up (`0`), zero-delta protection, and integer wraparound safely via an injectable time-sample delegate for deterministic unit tests.
 - **Verify:** Unit test with synthetic kernel/user/idle deltas + `dotnet build`.
 
 ### Task P4.2 — `SystemRamMetricProvider` & `GpuVramMetricProvider` (`mem.ram`, `mem.vram`)
-- **Goal:** Track System RAM and GPU Dedicated VRAM usage cleanly.
-- **Files:** [Interop/Win32Native.cs](Interop/Win32Native.cs), `[NEW] Metrics/SystemRamMetricProvider.cs`, `[NEW] Metrics/GpuVramMetricProvider.cs`, [App.xaml.cs](App.xaml.cs).
+- **Prompt:** [prompts/P4.2-ram-and-vram-providers.md](prompts/P4.2-ram-and-vram-providers.md)
+- **Goal:** Track System RAM and GPU Dedicated VRAM usage cleanly without kernel drivers.
+- **Files:** [Interop/Win32Native.cs](Interop/Win32Native.cs), `[NEW] Metrics/SystemRamMetricProvider.cs`, `[NEW] Metrics/GpuVramMetricProvider.cs`, [App.xaml.cs](App.xaml.cs), `[NEW] tests/Kestrel.Tests/MemoryMetricProvidersTests.cs`.
 - **Scope:**
-  - **System RAM:** Win32 `GlobalMemoryStatusEx` (`ullTotalPhys`, `ullAvailPhys`) → report used GB and/or `%`.
-  - **GPU VRAM:** Prefer `IDXGIAdapter3::QueryVideoMemoryInfo` (via lightweight COM vtable interop or Windows PDH `\GPU Adapter Memory(*)\Dedicated Usage` fallback) — zero kernel drivers, works across NVIDIA/AMD/Intel.
-- **Verify:** `dotnet build` + unit test for formatting/conversion math and graceful fallback (`0`) when adapter info is unavailable.
+  - **System RAM (`mem.ram`):** Win32 `GlobalMemoryStatusEx` (`ullTotalPhys`, `ullAvailPhys`) → report used GB (or configurable `%`).
+  - **GPU VRAM (`mem.vram`):** Prefer `IDXGIAdapter3::QueryVideoMemoryInfo` (lightweight COM vtable interop) or PDH `\GPU Adapter Memory(*)\Dedicated Usage` fallback — zero kernel drivers, works across NVIDIA/AMD/Intel.
+- **Verify:** `dotnet build` + unit tests for formatting/conversion math and graceful fallback (`0`) when adapter info is unavailable.
 
 ### Task P4.3 — `GpuLoadMetricProvider` (`gpu.load`)
+- **Prompt:** [prompts/P4.3-gpu-load-provider.md](prompts/P4.3-gpu-load-provider.md)
 - **Goal:** Track GPU 3D engine utilization `%` using native Windows telemetry.
-- **Files:** `[NEW] Metrics/GpuLoadMetricProvider.cs`, [App.xaml.cs](App.xaml.cs), `[NEW] tests/Kestrel.Tests/GpuLoadMetricProviderTests.cs`.
-- **Scope:** Use Windows `PDH` (`PdhOpenQuery` / `PdhAddEnglishCounter("\GPU Engine(*engtype_3D)\Utilization Percentage")` or `D3DKMTQueryStatistics` per adapter) in a background-safe poll with `IDisposable` cleanup. Handle multi-GPU/zero-instance gracefully.
+- **Files:** [Interop/Win32Native.cs](Interop/Win32Native.cs), `[NEW] Metrics/GpuLoadMetricProvider.cs`, [App.xaml.cs](App.xaml.cs), `[NEW] tests/Kestrel.Tests/GpuLoadMetricProviderTests.cs`.
+- **Scope:** Use Windows `PDH` (`PdhOpenQuery` / `PdhAddEnglishCounter("\GPU Engine(*engtype_3D)\Utilization Percentage")`) with proper `IDisposable` cleanup. Handle multi-GPU/zero-instance gracefully and clamp `[0, 100]`.
 - **Verify:** `dotnet build` + unit test for counter aggregation and disposal.
 
-### Task P4.4 — GPU Temperature (`gpu.temp`) & Opt-In CPU Temperature (`cpu.temp`)
-- **Goal:** Add GPU temperature safely via user-mode vendor APIs, and make CPU temperature strictly optional with an explicit anti-cheat warning unless a safe driverless source works on the system.
-- **Files:** `[NEW] Metrics/GpuTempMetricProvider.cs`, `[NEW] Metrics/CpuTempMetricProvider.cs`, [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml), [App.xaml.cs](App.xaml.cs).
+### Task P4.4 — `GpuTempMetricProvider` (`gpu.temp`)
+- **Prompt:** [prompts/P4.4-gpu-temp-provider.md](prompts/P4.4-gpu-temp-provider.md)
+- **Goal:** Add GPU temperature safely via user-mode vendor APIs with zero kernel driver requirements.
+- **Files:** `[NEW] Metrics/GpuTempMetricProvider.cs`, [App.xaml.cs](App.xaml.cs), `[NEW] tests/Kestrel.Tests/GpuTempMetricProviderTests.cs`.
+- **Scope:** Dynamically probe/load user-mode vendor DLLs if present (`nvml.dll` for NVIDIA via `nvmlInit_v2` / `nvmlDeviceGetHandleByIndex_v2` / `nvmlDeviceGetTemperature`, with clean extensibility for AMD ADL / Intel IGCL) and report `IsSupported == false` / return `0` cleanly when absent, disposing handles properly.
+- **Verify:** Unit tests verify graceful behavior when vendor DLLs are absent (`IsSupported == false`, returns `0` without throwing) + `dotnet build`.
+
+### Task P4.5 — Opt-In `CpuTempMetricProvider` (`cpu.temp`) & Anti-Cheat Warning
+- **Prompt:** [prompts/P4.5-cpu-temp-opt-in-provider.md](prompts/P4.5-cpu-temp-opt-in-provider.md)
+- **Goal:** Add CPU temperature strictly behind an opt-in setting and explicit anti-cheat warning banner.
+- **Files:** `[NEW] Metrics/CpuTempMetricProvider.cs`, [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml), [App.xaml.cs](App.xaml.cs), `[NEW] tests/Kestrel.Tests/CpuTempMetricProviderTests.cs`.
 - **Scope:**
-  - **GPU Temperature (`gpu.temp`):** Load vendor user-mode DLLs dynamically if present (`nvml.dll` for NVIDIA via `nvmlDeviceGetTemperature`; ADL / Intel IGCL if available) and disable cleanly if unavailable—preserving anti-cheat safety.
-  - **CPU Temperature (`cpu.temp`):** Disabled by default (`EnableCpuTemperatureSensor = false`). First check driverless OS sources (`MSAcpi_ThermalZoneTemperature` if exposed and plausible on the host hardware); if any optional kernel-level sensor backend is offered as a fallback, gate it behind an explicit opt-in toggle inside the CPU `Expander` with a prominent warning banner noting that kernel sensor drivers can be flagged or blocked by kernel anti-cheats.
-- **Verify:** Graceful behavior when vendor DLLs or thermal sensors are absent (`IsSupported == false` / returns `0` without exceptions), and verify CPU sensor stays unloaded unless explicitly opted in.
+  - Disabled by default (`EnableCpuTemperatureSensor = false`).
+  - Only when explicitly opted in, attempt safe driverless OS thermal sources first (e.g., `MSAcpi_ThermalZoneTemperature` via `System.Management` or WMI/CIM if plausible); never install or load a silent kernel driver.
+  - Display a prominent warning banner inside the CPU `Expander` in `MainWindow.xaml` noting that driver-backed CPU thermal sensors may be flagged or blocked by kernel anti-cheats and that OS-only thermal zones vary by motherboard.
+- **Verify:** Unit tests verify CPU temp provider stays inactive and returns `0` when `EnableCpuTemperatureSensor == false`, and handles unavailable thermal zones cleanly.
 
 ---
 
 ## Phase 5 — Smart Overlay Ergonomics & Benchmarking
 
 ### Task P5.1 — Game Auto-Hide & Exclusion List
+- **Prompt:** [prompts/P5.1-auto-hide-and-exclusions.md](prompts/P5.1-auto-hide-and-exclusions.md)
 - **Goal:** Automatically hide the FPS overlay on the desktop or non-game apps (Explorer, browsers, Kestrel itself) when `AutoHideWhenIdle` is enabled.
-- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), [ViewModels/OverlayViewModel.cs](ViewModels/OverlayViewModel.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml).
+- **Files:** [Core/Models/AppSettings.cs](Core/Models/AppSettings.cs), [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), [ViewModels/OverlayViewModel.cs](ViewModels/OverlayViewModel.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml), `[NEW] tests/Kestrel.Tests/AutoHideTests.cs`.
 - **Scope:**
-  - Expose `HasActiveTargetFrames` (whether the current foreground target has recent DXGI/DxgKrnl frames and isn't in a default exclusion list like `explorer`, `kestrel`, browsers).
+  - Expose `HasActiveTargetFrames` (whether the current foreground target has recent DXGI/DxgKrnl frames and isn't in a default exclusion list like `explorer`, `kestrel`, `chrome`, `msedge`, `firefox`).
   - Respect manual global hotkey toggle (`Ctrl+Shift+F`) as master override.
 - **Verify:** Unit tests for exclusion matching + visibility state transitions.
 
 ### Task P5.2 — Hotkey Benchmark Capture (CSV Frame-Time Log + Summary)
+- **Prompt:** [prompts/P5.2-hotkey-benchmark-capture.md](prompts/P5.2-hotkey-benchmark-capture.md)
 - **Goal:** Let users start/stop a timed frame-time capture via global hotkey and export a clean CSV + summary (`Avg`, `Max`, `1% Low`, `0.1% Low`).
-- **Files:** `[NEW] Services/BenchmarkService.cs`, [Services/HotkeyService.cs](Services/HotkeyService.cs), [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs).
-- **Scope:** Support multiple hotkey IDs in `HotkeyService`; stream frame deltas on capture stop to `%AppData%\Kestrel\Benchmarks\...csv` off the UI thread.
+- **Files:** `[NEW] Services/BenchmarkService.cs`, [Services/HotkeyService.cs](Services/HotkeyService.cs), [Metrics/FpsMetricProvider.cs](Metrics/FpsMetricProvider.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs), `[NEW] tests/Kestrel.Tests/BenchmarkServiceTests.cs`.
+- **Scope:** Support multiple hotkey IDs in `HotkeyService`; record frame deltas while capturing and stream CSV + summary to `%AppData%\Kestrel\Benchmarks\...csv` off the UI thread on capture stop.
 - **Verify:** Unit tests for CSV output formatting and summary percentiles.
 
 ---
@@ -226,12 +258,15 @@ Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetri
 ## Phase 6 — Display Resilience & Presets
 
 ### Task P6.1 — Display Hotplug & DPI Change Handling
+- **Prompt:** [prompts/P6.1-display-hotplug-and-dpi.md](prompts/P6.1-display-hotplug-and-dpi.md)
 - **Goal:** Keep overlay positioning accurate if monitors are plugged/unplugged or Windows scaling changes at runtime.
-- **Files:** [Views/OverlayWindow.xaml.cs](Views/OverlayWindow.xaml.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs).
-- **Scope:** Handle `WM_DPICHANGED` (`0x02E0`) in `OverlayWindow.WndProc` and subscribe to `Microsoft.Win32.SystemEvents.DisplaySettingsChanged` (unsubscribing on dispose/close!) to refresh monitor list and call `UpdatePosition()`.
+- **Files:** [Views/OverlayWindow.xaml.cs](Views/OverlayWindow.xaml.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs), `[NEW] tests/Kestrel.Tests/DisplayResilienceTests.cs`.
+- **Scope:** Handle `WM_DPICHANGED` (`0x02E0`) in `OverlayWindow.WndProc` and subscribe to `Microsoft.Win32.SystemEvents.DisplaySettingsChanged` (unsubscribing on `OnClosed` / `Dispose`!) to refresh monitor list and call `UpdatePosition()`.
 - **Verify:** `dotnet build` cleanly + verify event unsubscribe on `OnClosed` / `Dispose`.
 
 ### Task P6.2 — Overlay Presets & Settings Import/Export
+- **Prompt:** [prompts/P6.2-presets-and-import-export.md](prompts/P6.2-presets-and-import-export.md)
 - **Goal:** Provide one-click presets (*Steam Minimal*, *Esports FPS + Lows*, *Full Hardware HUD*) plus JSON export/import.
 - **Files:** [Services/SettingsService.cs](Services/SettingsService.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml), `[NEW] tests/Kestrel.Tests/PresetTests.cs`.
-- **Verify:** Unit tests verify preset application preserves monitor/hotkey preferences or cleanly resets appearance sections as intended.
+- **Scope:** Implement preset application (preserving monitor, target mode, and hotkey preferences while updating layout/sections/styles cleanly) and safe JSON export/import with schema validation and migration fallback.
+- **Verify:** Unit tests verify preset application preserves monitor/hotkey preferences and import/export round-trips cleanly.

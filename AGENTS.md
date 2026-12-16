@@ -67,5 +67,13 @@ Rules:
 
 ## Git Hygiene
 
-- Never stage build outputs (`bin/`, `obj/`, `publish/`, `artifacts/`, `Output/`) — they are gitignored for a reason and were previously committed by mistake.
+- Never stage build outputs (`bin/`, `obj/`, `publish/`, `artifacts/`, `Output/`) or local task prompts (`prompts/`) — they are gitignored.
 - Keep commits focused; update `README.md` when user-facing behavior changes.
+- **Commit message convention:** Follow [Conventional Commits](https://www.conventionalcommits.org/) in imperative mood (`<= 72` chars, no trailing period), using the roadmap phase/task ID as the scope when working on a `ROADMAP.md` task:
+  - Format: `<type>(<P#.#|area>): <concise imperative summary>`
+  - Common types: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `build`
+  - Examples:
+    - `test(P1.1): add Kestrel.Tests xUnit project and FrameRateWindow tests`
+    - `feat(P1.2): add configurable poll interval and provider gating`
+    - `fix(overlay): preserve theme isolation on monitor hotplug`
+  - Use an optional commit body (separated by a blank line) to explain *why* when the diff is non-obvious.

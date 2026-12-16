@@ -68,3 +68,6 @@ nunit-*.xml
 
 # Installer output (Inno Setup)
 Output/
+
+# Local AI task prompt markdown files
+prompts/
