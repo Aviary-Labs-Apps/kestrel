@@ -22,7 +22,7 @@ public sealed class TelemetryEngineTests
 
         public void Start() { }
         public void Stop() { }
-        public void SetTargetProcess(int? pid) { }
+        public void SetTargetProcess(int? pid, string? processName = null) { }
         public double GetCurrentValue()
         {
             GetCurrentValueCallCount++;

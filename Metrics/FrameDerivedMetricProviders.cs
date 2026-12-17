@@ -50,7 +50,7 @@ public abstract class FrameDerivedMetricProvider : IMetricProvider
     /// <summary>
     /// Delegates target-process changes to the shared source without duplicating work.
     /// </summary>
-    public void SetTargetProcess(int? pid) => Source.SetTargetProcess(pid);
+    public void SetTargetProcess(int? pid, string? processName = null) => Source.SetTargetProcess(pid, processName);
 
     /// <summary>
     /// Refreshes the source snapshot and returns the adapter's value for the current snapshot.

@@ -38,7 +38,7 @@ public sealed class FrameDerivedMetricProvidersTests
             ConsumerCalls.Add((metricId, enabled));
         }
 
-        public void SetTargetProcess(int? pid) => LastTargetPid = pid;
+        public void SetTargetProcess(int? pid, string? processName = null) => LastTargetPid = pid;
     }
 
     // ---------- Derived adapter value exposure ----------

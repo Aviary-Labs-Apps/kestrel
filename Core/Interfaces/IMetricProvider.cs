@@ -40,7 +40,8 @@ public interface IMetricProvider : IDisposable
     /// Set the target process ID for metrics collection.
     /// </summary>
     /// <param name="pid">Process ID, or null for auto-detection (foreground window).</param>
-    void SetTargetProcess(int? pid);
+    /// <param name="processName">Optional process name for manual targets; used to re-match the target when the PID has exited.</param>
+    void SetTargetProcess(int? pid, string? processName = null);
 
     /// <summary>
     /// Get the current metric value.

@@ -30,7 +30,8 @@ public interface IFrameTelemetrySource
 
     /// <summary>Sets the target process ID for FPS tracking.</summary>
     /// <param name="pid">Process ID, or null for auto-detection (foreground window).</param>
-    void SetTargetProcess(int? pid);
+    /// <param name="processName">Optional process name for manual targets; used to re-match the target when the PID has exited.</param>
+    void SetTargetProcess(int? pid, string? processName = null);
 }
 
 /// <summary>
@@ -48,19 +49,30 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
     private const string SessionName = "Kestrel-ETW-Session";
     private static readonly Guid DxgiProviderGuid = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
 
+    // Microsoft-Windows-DXGIKernel provider GUID: kernel-side DXGIs (OpenGL/legacy,
+    // and D3D via the kernel) that are consumed only as a fallback.
+    private static readonly Guid DxgKrnlProviderGuid = new("802EC45A-1E99-4B83-9920-87C98277BA9D");
+
     // Microsoft-Windows-DXGI event IDs: Present_Start and PresentMultiplaneOverlay_Start.
     private const int DxgiPresentStartId = 42;
     private const int DxgiPresentMpoStartId = 55;
+
+    // Microsoft-Windows-DxgKrnl event IDs for present/flip/blit Info events.
+    private const int DxgKrnlPresentInfoId = 0x00B8;
+    private const int DxgKrnlFlipInfoId = 0x00A8;
+    private const int DxgKrnlBlitInfoId = 0x00A6;
 
     private readonly object _lock = new();
     private readonly object _countsLock = new();
     private readonly object _consumerLock = new();
     private readonly Dictionary<int, FrameRateWindow> _frameWindows = new();
+    private readonly Dictionary<int, FrameRateWindow> _dxgKrnlWindows = new();
     private readonly HashSet<string> _activeConsumers = new();
 
     private TraceEventSession? _session;
     private Thread? _processingThread;
     private int? _targetPid;
+    private string? _manualTargetProcessName;
     private bool _isEnabled;
     private bool _isStarted;
     private double _fps;
@@ -128,11 +140,18 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
                     StopOnDispose = true
                 };
 
-                // Only the DXGI runtime provider is consumed. Kernel-side DxgKrnl events
-                // (Blit/Present_Info) describe the same presents and would double-count
-                // frames if added; PresentMon uses them only for correlation, not counting.
+                // The DXGI runtime provider is consumed directly. Kernel-side DxgKrnl
+                // events (Present/Flip/Blit Info) describe the same presents for
+                // non-DXGI titles; they are recorded separately and only used as a
+                // fallback, so DXGI presents are never double-counted.
                 session.EnableProvider(
                     DxgiProviderGuid,
+                    TraceEventLevel.Informational,
+                    0xFFFFFFFFFFFFFFFF
+                );
+
+                session.EnableProvider(
+                    DxgKrnlProviderGuid,
                     TraceEventLevel.Informational,
                     0xFFFFFFFFFFFFFFFF
                 );
@@ -192,6 +211,7 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
         lock (_countsLock)
         {
             _frameWindows.Clear();
+            _dxgKrnlWindows.Clear();
             _fps = 0;
             _lastPollTick = -1;
             _qpcBase = -1;
@@ -205,11 +225,13 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
     /// Set the target process ID for FPS tracking.
     /// </summary>
     /// <param name="pid">Process ID, or null for auto-detection (foreground window).</param>
-    public void SetTargetProcess(int? pid)
+    /// <param name="processName">Optional process name for manual targets; used to re-match the target when the PID has exited.</param>
+    public void SetTargetProcess(int? pid, string? processName = null)
     {
         lock (_lock)
         {
             _targetPid = pid;
+            _manualTargetProcessName = processName;
         }
     }
 
@@ -306,7 +328,7 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
         {
             if (targetPid > 0)
             {
-                FrameRateWindow window = GetOrCreateWindow(targetPid);
+                FrameRateWindow window = GetOrCreateTargetWindowLocked(targetPid);
                 if (targetPid != _lastTargetPid)
                 {
                     // A new target process starts with fresh session-max tracking.
@@ -419,12 +441,27 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
 
     private void OnDynamicEvent(TraceEvent data)
     {
-        if (!_isStarted || data.ProcessID <= 0 || data.ProviderGuid != DxgiProviderGuid)
+        if (!_isStarted || data.ProcessID <= 0)
+            return;
+
+        bool isDxgi = data.ProviderGuid == DxgiProviderGuid;
+        bool isDxgkrnl = data.ProviderGuid == DxgKrnlProviderGuid;
+        if (!isDxgi && !isDxgkrnl)
             return;
 
         int eventId = (int)data.ID;
-        if (eventId != DxgiPresentStartId && eventId != DxgiPresentMpoStartId)
-            return;
+        if (isDxgi)
+        {
+            if (eventId != DxgiPresentStartId && eventId != DxgiPresentMpoStartId)
+                return;
+        }
+        else
+        {
+            // DxgKrnl is a fallback source: record its frames into the separate
+            // window dictionary; they are never added to the DXGI windows.
+            if (eventId != DxgKrnlPresentInfoId && eventId != DxgKrnlFlipInfoId && eventId != DxgKrnlBlitInfoId)
+                return;
+        }
 
         // Convert the event's QPC timestamp to Stopwatch ticks so it is directly comparable
         // with Stopwatch.GetTimestamp() used for staleness checks.
@@ -437,8 +474,16 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
             long timestamp = ToStopwatchTicksLocked(qpc);
             long receivedTick = Stopwatch.GetTimestamp();
 
-            FrameRateWindow window = GetOrCreateWindow(data.ProcessID);
-            window.AddFrame(timestamp, receivedTick);
+            if (isDxgi)
+            {
+                FrameRateWindow window = GetOrCreateWindow(data.ProcessID);
+                window.AddFrame(timestamp, receivedTick);
+            }
+            else
+            {
+                FrameRateWindow window = GetOrCreateDxgKrnlWindowLocked(data.ProcessID);
+                window.AddFrame(timestamp, receivedTick);
+            }
         }
     }
 
@@ -506,17 +551,191 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
         }
 
         if (manualPid.HasValue)
-            return manualPid.Value;
-
-        nint foregroundHwnd = Win32Native.GetForegroundWindow();
-        if (foregroundHwnd != IntPtr.Zero &&
-            Win32Native.GetWindowThreadProcessId(foregroundHwnd, out int pid) &&
-            pid > 0)
         {
-            return pid;
+            // Manual mode: trust the saved PID when it matches a running process
+            // with the saved process name; otherwise re-match by process name.
+            int? resolved = ResolveManualTargetPid(manualPid.Value);
+            return resolved ?? 0;
         }
 
-        return 0;
+        int? autoPid = ResolveAutoTargetPid();
+        return autoPid ?? 0;
+    }
+
+    /// <summary>
+    /// Resolve a manual target PID: the saved PID wins when it is alive and matches
+    /// the saved process name; otherwise the target is re-matched by process name.
+    /// Extracted as a pure helper so it can be unit tested without live Win32 access.
+    /// </summary>
+    /// <param name="manualPid">The saved manual target PID, or null.</param>
+    /// <param name="manualProcessName">The saved manual target process name, or null.</param>
+    /// <param name="pidToProcessName">Snapshot mapping of PID to process name.</param>
+    /// <param name="pidIsRunning">Predicate reporting whether the given PID is running.</param>
+    /// <returns>The resolved target PID, or null when no match is found.</returns>
+    public static int? ResolveManualTarget(int? manualPid, string? manualProcessName,
+        IReadOnlyDictionary<int, string?>? pidToProcessName, Func<int, bool>? pidIsRunning)
+    {
+        if (manualPid.HasValue)
+        {
+            bool pidAlive = pidIsRunning is null || pidIsRunning(manualPid.Value);
+            if (pidAlive)
+            {
+                if (string.IsNullOrEmpty(manualProcessName))
+                {
+                    return manualPid;
+                }
+
+                if (pidToProcessName is not null &&
+                    pidToProcessName.TryGetValue(manualPid.Value, out var savedName) &&
+                    string.Equals(savedName, manualProcessName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return manualPid;
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(manualProcessName) && pidToProcessName is not null)
+        {
+            foreach (var (pid, name) in pidToProcessName)
+            {
+                if (string.Equals(name, manualProcessName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return pid;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Resolve the target PID for manual mode: build a live PID-to-process-name
+    /// snapshot and apply <see cref="ResolveManualTarget"/> so a saved PID that
+    /// exited is re-matched by the saved process name.
+    /// </summary>
+    private int? ResolveManualTargetPid(int manualPid)
+    {
+        var pidToProcessName = GetProcessNameSnapshot();
+        Func<int, bool> pidIsRunning = pid => pidToProcessName.ContainsKey(pid);
+        return ResolveManualTarget(manualPid, _manualTargetProcessName, pidToProcessName, pidIsRunning);
+    }
+
+    /// <summary>
+    /// Snapshot the PID-to-process-name mapping of all running processes.
+    /// Used to re-match a manual target by process name when its saved PID is gone.
+    /// </summary>
+    private static Dictionary<int, string?> GetProcessNameSnapshot()
+    {
+        var map = new Dictionary<int, string?>();
+        foreach (var process in System.Diagnostics.Process.GetProcesses())
+        {
+            try
+            {
+                map[process.Id] = process.ProcessName;
+            }
+            catch
+            {
+                // Skip processes we can't access
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// Get the process name for a PID, or null when the process is not running.
+    /// </summary>
+    private static string? TryGetProcessName(int pid)
+    {
+        try
+        {
+            return System.Diagnostics.Process.GetProcessById(pid)?.ProcessName;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Enumerate the child windows of a parent window, recording each child's
+    /// class name and owning PID.
+    /// </summary>
+    private static List<WindowInfo> EnumerateChildWindows(nint parentHwnd)
+    {
+        var windows = new List<WindowInfo>();
+        foreach (nint childHwnd in Win32Native.EnumChildWindowHandles(parentHwnd))
+        {
+            string? className = Win32Native.GetClassNameSafe(childHwnd);
+            int pid = 0;
+            if (Win32Native.GetWindowThreadProcessId(childHwnd, out pid) && pid > 0)
+            {
+                windows.Add(new WindowInfo(childHwnd, className, pid));
+            }
+        }
+
+        return windows;
+    }
+
+    /// <summary>
+    /// Resolve the target PID in auto mode: the foreground window's PID, with a
+    /// UWP / ApplicationFrameHost hosted CoreWindow PID taking precedence.
+    /// </summary>
+    private int? ResolveAutoTargetPid()
+    {
+        nint foregroundHwnd = Win32Native.GetForegroundWindow();
+        if (foregroundHwnd == IntPtr.Zero)
+            return null;
+
+        if (!Win32Native.GetWindowThreadProcessId(foregroundHwnd, out int pid) || pid <= 0)
+            return null;
+
+        // UWP / Microsoft Store / Game Pass games host their content under
+        // ApplicationFrameHost.exe; resolve the hosted CoreWindow PID.
+        string? foregroundProcessName = TryGetProcessName(pid);
+        if (foregroundProcessName is not null && IsApplicationFrameHostProcess(foregroundProcessName))
+        {
+            List<WindowInfo> childWindows = EnumerateChildWindows(foregroundHwnd);
+            int? hostedPid = ResolveHostedChildPid(foregroundProcessName, childWindows);
+            if (hostedPid.HasValue)
+                return hostedPid;
+        }
+
+        return pid;
+    }
+
+    /// <summary>
+    /// Returns true when the process name indicates an ApplicationFrameHost-hosted
+    /// (UWP / Microsoft Store / Game Pass) process.
+    /// </summary>
+    public static bool IsApplicationFrameHostProcess(string? processName)
+    {
+        if (string.IsNullOrEmpty(processName))
+            return false;
+
+        return processName.Equals("ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) ||
+               processName.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Resolve the hosted CoreWindow PID for an ApplicationFrameHost foreground
+    /// process by inspecting child windows for a "Windows.UI.Core.CoreWindow".
+    /// </summary>
+    /// <param name="foregroundProcessName">The foreground process name.</param>
+    /// <param name="childWindows">Child windows of the ApplicationFrameHost window.</param>
+    /// <returns>The hosted CoreWindow PID, or null when none is found.</returns>
+    public static int? ResolveHostedChildPid(string? foregroundProcessName, IReadOnlyList<WindowInfo> childWindows)
+    {
+        if (!IsApplicationFrameHostProcess(foregroundProcessName) || childWindows.Count == 0)
+            return null;
+
+        WindowInfo? coreWindow = childWindows.FirstOrDefault(w =>
+            string.Equals(w.ClassName, "Windows.UI.Core.CoreWindow", StringComparison.OrdinalIgnoreCase));
+        return coreWindow?.Pid;
     }
 
     /// <summary>
@@ -557,7 +776,7 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
             FrameTelemetrySnapshot? snapshot = null;
             if (targetPid > 0)
             {
-                FrameRateWindow window = GetOrCreateWindow(targetPid);
+                FrameRateWindow window = GetOrCreateTargetWindowLocked(targetPid);
                 if (targetPid != _lastTargetPid)
                 {
                     // A new target process starts with fresh session-max tracking.
@@ -596,6 +815,74 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
     }
 
     /// <summary>
+    /// Gets or creates the frame window for the given target PID, preferring
+    /// DXGI frame windows and falling back to DxgKrnl windows only when the
+    /// target has no fresh DXGI samples.
+    /// Caller must hold <see cref="_countsLock"/>.
+    /// </summary>
+    private FrameRateWindow GetOrCreateTargetWindowLocked(int targetPid)
+    {
+        FrameRateWindow? dxgiWindow = null;
+        if (_frameWindows.TryGetValue(targetPid, out var existingDxgi))
+        {
+            dxgiWindow = existingDxgi;
+        }
+
+        FrameRateWindow? dxgkrnlWindow = null;
+        if (_dxgKrnlWindows.TryGetValue(targetPid, out var existingDxgkrnl))
+        {
+            dxgkrnlWindow = existingDxgkrnl;
+        }
+
+        FrameRateWindow? selected = SelectWindowForTarget(dxgiWindow, dxgkrnlWindow);
+        if (selected != null)
+        {
+            return selected;
+        }
+
+        return GetOrCreateWindow(targetPid);
+    }
+
+    /// <summary>
+    /// Select the frame window for a target: DXGI windows take precedence;
+    /// DxgKrnl windows are a fallback used only when the target has no fresh
+    /// DXGI samples. This guarantees DXGI presents are never double-counted.
+    /// Extracted as a pure helper so it can be unit tested without live Win32 windows.
+    /// </summary>
+    /// <param name="dxgiWindow">The target PID's DXGI frame window, or null.</param>
+    /// <param name="dxgkrnlWindow">The target PID's DxgKrnl frame window, or null.</param>
+    /// <returns>The selected frame window, or null when neither has frames.</returns>
+    public static FrameRateWindow? SelectWindowForTarget(FrameRateWindow? dxgiWindow, FrameRateWindow? dxgkrnlWindow)
+    {
+        if (dxgiWindow != null && dxgiWindow.HasFrames)
+        {
+            return dxgiWindow;
+        }
+
+        if (dxgkrnlWindow != null && dxgkrnlWindow.HasFrames)
+        {
+            return dxgkrnlWindow;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Gets or creates the DxgKrnl frame window for the given process ID.
+    /// Caller must hold <see cref="_countsLock"/>.
+    /// </summary>
+    private FrameRateWindow GetOrCreateDxgKrnlWindowLocked(int pid)
+    {
+        if (!_dxgKrnlWindows.TryGetValue(pid, out FrameRateWindow? window))
+        {
+            window = new FrameRateWindow();
+            _dxgKrnlWindows[pid] = window;
+        }
+
+        return window;
+    }
+
+    /// <summary>
     /// Dispose the provider and stop the ETW session.
     /// </summary>
     public void Dispose()
@@ -604,3 +891,12 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
         GC.SuppressFinalize(this);
     }
 }
+
+/// <summary>
+/// Window info for a top-level or child window, used to locate hosted
+/// CoreWindow windows without accessing process memory.
+/// </summary>
+/// <param name="Hwnd">Window handle.</param>
+/// <param name="ClassName">Window class name, or null when unavailable.</param>
+/// <param name="Pid">Owning process ID.</param>
+public sealed record WindowInfo(nint Hwnd, string? ClassName, int Pid);

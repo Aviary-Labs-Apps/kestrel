@@ -52,6 +52,12 @@ public class AppSettings
     public int? ManualTargetPid { get; set; }
 
     /// <summary>
+    /// Manual target process name (e.g., "game.exe"). Used to re-match the target
+    /// after restarts or when the saved PID has exited.
+    /// </summary>
+    public string? ManualTargetProcessName { get; set; }
+
+    /// <summary>
     /// Overlay visibility state.
     /// </summary>
     public bool IsOverlayVisible { get; set; } = true;
@@ -203,6 +209,7 @@ public class AppSettings
         CustomOffsetY = 0;
         TargetMode = TargetMode.Auto;
         ManualTargetPid = null;
+        ManualTargetProcessName = null;
         IsOverlayVisible = true;
         IsPositionUnlocked = false;
         CloseWindowAction = CloseWindowAction.MinimizeToTray;

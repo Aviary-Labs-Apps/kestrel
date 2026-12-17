@@ -166,6 +166,43 @@ public static class Win32Native
 
     #endregion
 
+    #region EnumChildWindows & GetClassName
+
+    /// <summary>Callback signature for EnumChildWindows.</summary>
+    public delegate bool EnumChildWindowProc(nint hWnd, nint lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool EnumChildWindows(nint hWnd, EnumChildWindowProc lpfnEnum, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int GetClassName(nint hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    /// <summary>Enumerates the child window handles of the given window.</summary>
+    public static List<nint> EnumChildWindowHandles(nint hWnd)
+    {
+        var handles = new List<nint>();
+        EnumChildWindows(hWnd, (nint childHwnd, nint lParam) =>
+        {
+            handles.Add(childHwnd);
+            return true;
+        }, IntPtr.Zero);
+        return handles;
+    }
+
+    /// <summary>Get the class name of a window, or an empty string when unavailable.</summary>
+    public static string GetClassNameSafe(nint hWnd)
+    {
+        var className = new System.Text.StringBuilder(256);
+        if (GetClassName(hWnd, className, className.Capacity) > 0)
+        {
+            return className.ToString();
+        }
+
+        return string.Empty;
+    }
+
+    #endregion
+
     #region High-Resolution Performance Counter
 
     [DllImport("kernel32.dll")]

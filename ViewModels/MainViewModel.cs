@@ -188,9 +188,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         int? pid = value?.Pid;
-        if (_settingsService.Settings.ManualTargetPid != pid)
+        string? processName = value?.ProcessName;
+        if (_settingsService.Settings.ManualTargetPid != pid ||
+            _settingsService.Settings.ManualTargetProcessName != processName)
         {
-            _settingsService.UpdateProperties(s => s.ManualTargetPid = pid);
+            _settingsService.UpdateProperties(s =>
+            {
+                s.ManualTargetPid = pid;
+                s.ManualTargetProcessName = processName;
+            });
             if (SelectedTargetMode == TargetMode.Manual)
             {
                 ApplyTargetProcess();
@@ -491,13 +497,30 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void ApplyTargetProcess()
     {
-        int? pid = SelectedTargetMode == TargetMode.Manual
-            ? _settingsService.Settings.ManualTargetPid
-            : null;
+        int? pid = null;
+        string? processName = null;
+
+        if (SelectedTargetMode == TargetMode.Manual)
+        {
+            pid = _settingsService.Settings.ManualTargetPid;
+            processName = _settingsService.Settings.ManualTargetProcessName;
+
+            if (pid == null && !string.IsNullOrEmpty(processName))
+            {
+                // Process name fallback: resolve the PID by process name.
+                var byName = AvailableProcesses.FirstOrDefault(p =>
+                    string.Equals(p.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+                if (byName != null)
+                {
+                    pid = byName.Pid;
+                    _settingsService.UpdateProperties(s => s.ManualTargetPid = pid.Value);
+                }
+            }
+        }
 
         foreach (var provider in _metricProviders)
         {
-            provider.SetTargetProcess(pid);
+            provider.SetTargetProcess(pid, processName);
         }
     }
 
@@ -551,9 +574,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void SyncSelectedProcess()
     {
         int? pid = _settingsService.Settings.ManualTargetPid;
-        SelectedProcess = pid.HasValue
+        TargetProcessInfo? match = pid.HasValue
             ? AvailableProcesses.FirstOrDefault(p => p.Pid == pid.Value)
-            : AvailableProcesses.FirstOrDefault();
+            : null;
+
+        // Re-match by process name when the saved PID no longer resolves
+        // (e.g., after a game restart).
+        if (match == null && !string.IsNullOrEmpty(_settingsService.Settings.ManualTargetProcessName))
+        {
+            match = AvailableProcesses.FirstOrDefault(p =>
+                string.Equals(p.ProcessName, _settingsService.Settings.ManualTargetProcessName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        SelectedProcess = match ?? AvailableProcesses.FirstOrDefault();
     }
 
     private void LoadMonitors()
