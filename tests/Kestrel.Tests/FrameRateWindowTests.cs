@@ -305,4 +305,24 @@ public sealed class FrameRateWindowTests
         Assert.NotNull(snapshot2);
         Assert.Single(snapshot2.RecentFrameTimesMs);
     }
+
+    [Fact]
+    public void Snapshot_RecentFrameTimesMs_CappedAtLatest120()
+    {
+        var window = new FrameRateWindow();
+        long baseTick = Ticks(1_000_000.0);
+        long step = Ticks(1.0);
+        int frameCount = 130;
+
+        for (int i = 0; i < frameCount; i++)
+            window.AddFrame(baseTick + step * i, baseTick + 10 + i);
+
+        long now = baseTick + step * (frameCount - 1) + 110;
+        var snapshot = window.ComputeSnapshot(now);
+        Assert.NotNull(snapshot);
+        // 129 frame-time deltas exist, but only the latest 120 are exposed.
+        Assert.Equal(120, snapshot.RecentFrameTimesMs.Count);
+        foreach (double frameTimeMs in snapshot.RecentFrameTimesMs)
+            Assert.Equal(1.0, frameTimeMs, precision: 2);
+    }
 }

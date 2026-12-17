@@ -20,6 +20,9 @@ public sealed class FrameRateWindow
     /// <summary>Capacity of the bounded ring buffer of recent valid inter-frame times (ms).</summary>
     private const int FrameTimeBufferCapacity = 2000;
 
+    /// <summary>Number of recent frame-time samples exposed on the snapshot (latest N samples).</summary>
+    private const int RecentFrameTimeSampleCount = 120;
+
     private readonly long _windowTicks;
     private readonly long _staleTicks;
     private readonly Queue<long> _frameTimestamps = new();
@@ -88,7 +91,7 @@ public sealed class FrameRateWindow
 
     /// <summary>
     /// Compute the full frame telemetry snapshot: average FPS, session-wide max FPS,
-    /// 1% low, 0.1% low, average frame time, and the recent frame-time slice.
+    /// 1% low, 0.1% low, average frame time, and the recent frame-time slice (capped to the latest 120 samples).
     /// Duplicate swapchain bursts (frame-time deltas below 0.2 ms) are excluded from
     /// frame-time deltas and percentiles.
     /// </summary>
@@ -151,9 +154,32 @@ public sealed class FrameRateWindow
             OnePercentLowFps = 1000.0 / onePercentLowFrameTimeMs,
             PointOnePercentLowFps = 1000.0 / pointOnePercentLowFrameTimeMs,
             AverageFrameTimeMs = averageFrameTimeMs,
-            RecentFrameTimesMs = _frameTimeBuffer.ToArray(),
+            RecentFrameTimesMs = GetRecentFrameTimes(RecentFrameTimeSampleCount),
             HasData = true,
         };
+    }
+
+    /// <summary>
+    /// Return the latest <paramref name="limit"/> frame times from the buffer
+    /// (oldest-to-newest order).
+    /// </summary>
+    private double[] GetRecentFrameTimes(int limit)
+    {
+        int count = _frameTimeBuffer.Count;
+        if (count <= limit)
+            return _frameTimeBuffer.ToArray();
+
+        double[] recent = new double[limit];
+        int firstKept = count - limit;
+        int copied = 0;
+        foreach (double frameTimeMs in _frameTimeBuffer)
+        {
+            if (copied >= firstKept)
+                recent[copied - firstKept] = frameTimeMs;
+            copied++;
+        }
+
+        return recent;
     }
 
     private void PruneExpired()
