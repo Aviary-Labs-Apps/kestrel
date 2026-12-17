@@ -14,15 +14,6 @@
     Topmost="True"
     ResizeMode="NoResize">
 
-    <Window.Resources>
-        <Style x:Key="OverlayText" TargetType="TextBlock">
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
-            <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
-        </Style>
-    </Window.Resources>
-
     <Grid>
         <!-- Content Container with Padding -->
         <Border
@@ -32,32 +23,13 @@
             <Border.RenderTransform>
                 <TranslateTransform X="{Binding PixelShiftOffsetX}" Y="{Binding PixelShiftOffsetY}" />
             </Border.RenderTransform>
-            <StackPanel
-                Orientation="Horizontal"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Center">
-                <!-- Unit Display -->
-                <TextBlock
-                    Text="{Binding UnitText}"
-                    FontSize="{Binding FontSize}"
-                    FontWeight="{Binding FontWeight}"
-                    Foreground="{Binding FontColorBrush}"
-                    Opacity="{Binding TextOpacityValue}"
-                    Visibility="{Binding LabelVisibility}"
-                    Style="{StaticResource OverlayText}"
-                    Margin="0,0,6,0"
-                    VerticalAlignment="Center" />
-
-                <!-- FPS Display -->
-                <TextBlock
-                    Text="{Binding FpsText}"
-                    FontSize="{Binding FontSize}"
-                    FontWeight="{Binding FontWeight}"
-                    Foreground="{Binding FontColorBrush}"
-                    Opacity="{Binding TextOpacityValue}"
-                    Style="{StaticResource OverlayText}"
-                    VerticalAlignment="Center" />
-            </StackPanel>
+            <ItemsControl x:Name="RootItemsControl" ItemsSource="{Binding Sections}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel x:Name="RootItemsPanel" Orientation="{Binding LayoutOrientation}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
         </Border>
 
         <!-- Border for visual feedback and hit-testing when unlocked -->

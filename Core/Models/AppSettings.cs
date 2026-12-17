@@ -149,6 +149,16 @@ public class AppSettings
     public int PixelShiftIntervalMinutes { get; set; } = 2;
 
     /// <summary>
+    /// Overlay layout orientation: horizontal (sections laid out side by side) or vertical.
+    /// </summary>
+    public OverlayLayoutOrientation LayoutOrientation { get; set; } = OverlayLayoutOrientation.Horizontal;
+
+    /// <summary>
+    /// Whether the FPS section renders a frametime sparkline.
+    /// </summary>
+    public bool ShowFrametimeSparkline { get; set; } = false;
+
+    /// <summary>
     /// Hotkey modifier keys (Ctrl, Shift, Alt, Win).
     /// </summary>
     public HotkeyModifier HotkeyModifiers { get; set; } = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
@@ -231,6 +241,8 @@ public class AppSettings
         HotkeyModifiers = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
         HotkeyKey = 0x46;
         PollingIntervalMs = DefaultPollingIntervalMs;
+        LayoutOrientation = OverlayLayoutOrientation.Horizontal;
+        ShowFrametimeSparkline = false;
     }
 
     /// <summary>
@@ -326,6 +338,15 @@ public enum FontColorMode
 {
     Static,
     Dynamic
+}
+
+/// <summary>
+/// Overlay layout orientation for the modular overlay layout.
+/// </summary>
+public enum OverlayLayoutOrientation
+{
+    Horizontal,
+    Vertical
 }
 
 /// <summary>

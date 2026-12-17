@@ -25,6 +25,8 @@ public partial class OverlayMetricItemViewModel : ObservableObject
     private string _backgroundColor = "#000000";
     private bool _showSparkline;
     private IReadOnlyList<SparklinePoint> _sparklinePoints = Array.Empty<SparklinePoint>();
+    private int _fontSize = 18;
+    private System.Windows.FontWeight _fontWeight = System.Windows.FontWeight.FromOpenTypeWeight(600);
 
     private SolidColorBrush _fontColorBrush = CreateFrozenBrush("#FFFFFF");
     private SolidColorBrush _backgroundColorBrush = CreateFrozenBrush("#000000");
@@ -63,6 +65,12 @@ public partial class OverlayMetricItemViewModel : ObservableObject
         private set => SetProperty(ref _isVisible, value);
     }
 
+    /// <summary>Visibility for the metric item: Visible when the metric is enabled, else Collapsed.</summary>
+    public Visibility MetricVisibility => IsVisible ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Visibility for the metric label: Visible when labels are shown, else Collapsed.</summary>
+    public Visibility LabelVisibility => ShowLabel ? Visibility.Visible : Visibility.Collapsed;
+
     public bool ShowLabel
     {
         get => _showLabel;
@@ -83,6 +91,20 @@ public partial class OverlayMetricItemViewModel : ObservableObject
 
     /// <summary>Text opacity as a 0..1 fraction (from the configured percent).</summary>
     public double TextOpacityValue => _textOpacity / 100.0;
+
+    /// <summary>Font size (from the overlay settings cascade).</summary>
+    public int FontSize
+    {
+        get => _fontSize;
+        private set => SetProperty(ref _fontSize, value);
+    }
+
+    /// <summary>Font weight (from the overlay settings cascade).</summary>
+    public System.Windows.FontWeight FontWeight
+    {
+        get => _fontWeight;
+        private set => SetProperty(ref _fontWeight, value);
+    }
 
     public bool ShowSparkline
     {
@@ -108,7 +130,9 @@ public partial class OverlayMetricItemViewModel : ObservableObject
         int? textOpacity = null,
         string? backgroundColor = null,
         bool? showSparkline = null,
-        IReadOnlyList<SparklinePoint>? sparklinePoints = null)
+        IReadOnlyList<SparklinePoint>? sparklinePoints = null,
+        int? fontSize = null,
+        System.Windows.FontWeight? fontWeight = null)
     {
         if (label != null && label != _label)
         {
@@ -162,6 +186,18 @@ public partial class OverlayMetricItemViewModel : ObservableObject
         {
             _sparklinePoints = sparklinePoints;
             OnPropertyChanged(nameof(SparklinePoints));
+        }
+
+        if (fontSize.HasValue && fontSize.Value != _fontSize)
+        {
+            _fontSize = fontSize.Value;
+            OnPropertyChanged(nameof(FontSize));
+        }
+
+        if (fontWeight.HasValue && fontWeight.Value != _fontWeight)
+        {
+            _fontWeight = fontWeight.Value;
+            OnPropertyChanged(nameof(FontWeight));
         }
     }
 

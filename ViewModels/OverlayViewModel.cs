@@ -40,6 +40,8 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
     private int _pixelShiftIntervalMinutes = 2;
     private double _pixelShiftOffsetX;
     private double _pixelShiftOffsetY;
+    private OverlayLayoutOrientation _layoutOrientation = OverlayLayoutOrientation.Horizontal;
+    private bool _showFrametimeSparkline;
 
     private readonly IFrameTelemetrySource? _frameTelemetrySource;
     private readonly Dictionary<MetricSectionId, OverlaySectionViewModel> _sectionViewModels = new();
@@ -261,6 +263,42 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
 
     public Visibility LabelVisibility => _showFpsLabel ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// Overlay layout orientation (Horizontal or Vertical); mirrors AppSettings.LayoutOrientation.
+    /// </summary>
+    public OverlayLayoutOrientation LayoutOrientation
+    {
+        get => _layoutOrientation;
+        set
+        {
+            if (SetProperty(ref _layoutOrientation, value))
+            {
+                UpdateSettings(s => s.LayoutOrientation = value);
+                foreach (var section in Sections)
+                {
+                    section.LayoutOrientation = value;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the FPS section renders a frametime sparkline; mirrors AppSettings.ShowFrametimeSparkline.
+    /// </summary>
+    public bool ShowFrametimeSparkline
+    {
+        get => _showFrametimeSparkline;
+        set
+        {
+            if (SetProperty(ref _showFrametimeSparkline, value))
+            {
+                UpdateSettings(s => s.ShowFrametimeSparkline = value);
+                SyncSectionSparklines();
+                UpdateFrameSparklines();
+            }
+        }
+    }
+
     public SolidColorBrush BackgroundColorBrush => _backgroundColorBrush;
 
     public SolidColorBrush FontColorBrush => _fontColorBrush;
@@ -335,6 +373,8 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(LabelVisibility));
             }
+            SetProperty(ref _layoutOrientation, settings.LayoutOrientation, nameof(LayoutOrientation));
+            SetProperty(ref _showFrametimeSparkline, settings.ShowFrametimeSparkline, nameof(ShowFrametimeSparkline));
             _isOledBurnInProtectionEnabled = settings.IsOledBurnInProtectionEnabled;
             _pixelShiftDistance = Math.Clamp(settings.PixelShiftDistance, 1, 15);
             _pixelShiftIntervalMinutes = Math.Clamp(settings.PixelShiftIntervalMinutes, 1, 30);
@@ -484,6 +524,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
         foreach (var sectionId in sectionIds)
         {
             var section = _sectionViewModels.TryGetValue(sectionId, out var existing) ? existing : new OverlaySectionViewModel(sectionId, GetSectionTitle(sectionId));
+            section.LayoutOrientation = _layoutOrientation;
             _sectionViewModels[sectionId] = section;
 
             foreach (var metricId in MetricAppearanceModels.GetMetricIdsForSection(sectionId))
@@ -544,14 +585,26 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             fontColor: MetricStyleResolver.ResolveEffectiveTextColor(style, value, polarity),
             textOpacity: style.TextOpacity,
             backgroundColor: style.BackgroundColor,
-            showSparkline: metricId == MetricIds.FpsFrametime && isEnabled);
+            showSparkline: metricId == MetricIds.FpsFrametime && isEnabled,
+            fontSize: settings.FontSize,
+            fontWeight: settings.FontWeight);
     }
 
     /// <summary>Syncs the section sparkline flag from its child metric items.</summary>
     private void SyncSectionSparkline(OverlaySectionViewModel section)
     {
-        bool show = section.Metrics.Any(m => m.ShowSparkline);
+        bool show = section.Metrics.Any(m => m.ShowSparkline)
+            || (section.SectionId == MetricSectionId.Fps && _showFrametimeSparkline);
         section.ApplySparkline(show, null);
+    }
+
+    /// <summary>Re-applies <see cref="SyncSectionSparkline"/> to every section.</summary>
+    private void SyncSectionSparklines()
+    {
+        foreach (var section in Sections)
+        {
+            SyncSectionSparkline(section);
+        }
     }
 
     /// <summary>
@@ -577,7 +630,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
         _frameGraphSeries.Clear();
         _frameGraphSeries.AddRange(frameTimes);
 
-        bool anySparklineTarget = _metricItems.Values.Any(item => item.ShowSparkline) || Sections.Any(section => section.ShowSparkline);
+        bool anySparklineTarget = _metricItems.Values.Any(item => item.ShowSparkline) || Sections.Any(section => section.ShowSparkline) || _showFrametimeSparkline;
         if (!anySparklineTarget)
         {
             return;

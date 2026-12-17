@@ -1,6 +1,7 @@
 namespace Kestrel.ViewModels;
 
 using System.Collections.ObjectModel;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Kestrel.Core.Models;
 
@@ -13,6 +14,7 @@ public partial class OverlaySectionViewModel : ObservableObject
 {
     private readonly MetricSectionId _sectionId;
     private readonly string _title;
+    private OverlayLayoutOrientation _layoutOrientation = OverlayLayoutOrientation.Horizontal;
 
     private readonly ObservableCollection<OverlayMetricItemViewModel> _metrics = new();
     private bool _showSparkline;
@@ -28,8 +30,21 @@ public partial class OverlaySectionViewModel : ObservableObject
 
     public string Title => _title;
 
+    /// <summary>Layout orientation for the section metric list (mirrors the overlay layout setting).</summary>
+    public OverlayLayoutOrientation LayoutOrientation
+    {
+        get => _layoutOrientation;
+        set => SetProperty(ref _layoutOrientation, value);
+    }
+
     /// <summary>Visible when at least one child metric is visible.</summary>
     public bool IsVisible => _metrics.Any(m => m.IsVisible);
+
+    /// <summary>Visibility for the section: Visible when any metric is visible, else Collapsed.</summary>
+    public Visibility SectionVisibility => IsVisible ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Visibility for the section sparkline: Visible when the sparkline is shown, else Collapsed.</summary>
+    public Visibility SparklineVisibility => ShowSparkline ? Visibility.Visible : Visibility.Collapsed;
 
     public ObservableCollection<OverlayMetricItemViewModel> Metrics => _metrics;
 
@@ -40,6 +55,27 @@ public partial class OverlaySectionViewModel : ObservableObject
     }
 
     public IReadOnlyList<SparklinePoint> SparklinePoints => _sparklinePoints;
+
+    /// <summary>
+    /// Sparkline points as a <see cref="System.Windows.Media.PointCollection"/> so they can
+    /// be bound directly to <see cref="System.Windows.Controls.Polyline.Points"/>.
+    /// </summary>
+    public System.Windows.Media.PointCollection SparklinePointsCollection
+    {
+        get
+        {
+            var collection = new System.Windows.Media.PointCollection();
+            if (_sparklinePoints != null)
+            {
+                foreach (SparklinePoint point in _sparklinePoints)
+                {
+                    collection.Add(new System.Windows.Point(point.X, point.Y));
+                }
+            }
+
+            return collection;
+        }
+    }
 
     /// <summary>
     /// Applies the section sparkline state: only updates <see cref="ShowSparkline"/>
