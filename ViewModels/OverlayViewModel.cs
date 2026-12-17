@@ -1,10 +1,12 @@
 namespace Kestrel.ViewModels;
 
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Kestrel.Core.Models;
+using Kestrel.Metrics;
 using Kestrel.Services;
 
 /// <summary>
@@ -39,13 +41,23 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
     private double _pixelShiftOffsetX;
     private double _pixelShiftOffsetY;
 
+    private readonly IFrameTelemetrySource? _frameTelemetrySource;
+    private readonly Dictionary<MetricSectionId, OverlaySectionViewModel> _sectionViewModels = new();
+    private readonly Dictionary<string, OverlayMetricItemViewModel> _metricItems = new();
+    private FrameGraphSeries? _frameGraphSeries;
+
+    // Sparkline coordinate bounds used when converting FrameGraphSeries samples.
+    private const double SparklineWidth = 1.0;
+    private const double SparklineHeight = 1.0;
+
     private SolidColorBrush _backgroundColorBrush = Brushes.Black;
     private SolidColorBrush _fontColorBrush = Brushes.White;
 
-    public OverlayViewModel(SettingsService settingsService, TelemetryEngine telemetryEngine)
+    public OverlayViewModel(SettingsService settingsService, TelemetryEngine telemetryEngine, IFrameTelemetrySource? frameTelemetrySource = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _telemetryEngine = telemetryEngine ?? throw new ArgumentNullException(nameof(telemetryEngine));
+        _frameTelemetrySource = frameTelemetrySource;
 
         SyncFromSettings();
         RebuildBrushes();
@@ -53,7 +65,13 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
 
         _telemetryEngine.PropertyChanged += OnTelemetryPropertyChanged;
         _settingsService.SettingsChanged += OnSettingsChanged;
+
+        RebuildSections();
+        UpdateFrameSparklines();
     }
+
+    /// <summary>Overlay sections populated from <see cref="AppSettings.Sections"/>.</summary>
+    public ObservableCollection<OverlaySectionViewModel> Sections { get; private set; } = new();
 
     public OverlayAnchor Anchor
     {
@@ -251,7 +269,23 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
 
     private void OnTelemetryPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == MetricIds.FpsAvg)
+        if (string.IsNullOrEmpty(e.PropertyName))
+        {
+            OnPropertyChanged(nameof(FpsText));
+            if (_fontColorMode == FontColorMode.Dynamic)
+            {
+                RebuildFontBrush();
+            }
+            return;
+        }
+
+        // Metric value updates (e.g., fps.avg) refresh the matching metric item.
+        if (IsKnownMetricId(e.PropertyName) && _metricItems.TryGetValue(e.PropertyName, out var metricItem))
+        {
+            ApplyMetricStyle(metricItem, ResolveMetricSectionId(e.PropertyName), e.PropertyName);
+        }
+
+        if (e.PropertyName == MetricIds.FpsAvg)
         {
             OnPropertyChanged(nameof(FpsText));
             if (_fontColorMode == FontColorMode.Dynamic)
@@ -269,6 +303,8 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
         SyncFromSettings();
         RebuildBrushes();
         ConfigurePixelShiftTimer();
+        RebuildSections();
+        UpdateFrameSparklines();
     }
 
     private void SyncFromSettings()
@@ -432,6 +468,228 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             PixelShiftOffsetX = phase.X;
             PixelShiftOffsetY = phase.Y;
         });
+    }
+
+    /// <summary>
+    /// Rebuilds the section view models from <see cref="AppSettings.Sections"/>,
+    /// reusing existing metric item instances and re-applying each metric's
+    /// effective style (Master / Section / Metric cascade).
+    /// </summary>
+    private void RebuildSections()
+    {
+        var settings = _settingsService.Settings;
+        var sectionIds = settings.Sections != null ? settings.Sections.Keys.ToList() : Enum.GetValues<MetricSectionId>().ToList();
+
+        var rebuilt = new List<OverlaySectionViewModel>();
+        foreach (var sectionId in sectionIds)
+        {
+            var section = _sectionViewModels.TryGetValue(sectionId, out var existing) ? existing : new OverlaySectionViewModel(sectionId, GetSectionTitle(sectionId));
+            _sectionViewModels[sectionId] = section;
+
+            foreach (var metricId in MetricAppearanceModels.GetMetricIdsForSection(sectionId))
+            {
+                var item = _metricItems.TryGetValue(metricId, out var existingItem) ? existingItem : new OverlayMetricItemViewModel(sectionId, metricId);
+                _metricItems[metricId] = item;
+                ApplyMetricStyle(item, sectionId, metricId);
+                if (!section.Metrics.Contains(item))
+                {
+                    section.Metrics.Add(item);
+                }
+            }
+
+            SyncSectionSparkline(section);
+            rebuilt.Add(section);
+        }
+
+        Sections.Clear();
+        foreach (var section in rebuilt)
+        {
+            Sections.Add(section);
+        }
+    }
+
+    /// <summary>
+    /// Applies the effective appearance for one metric: resolves the style via
+    /// <see cref="MetricStyleResolver.ResolveEffectiveStyle"/> and the text color
+    /// via <see cref="MetricStyleResolver.ResolveEffectiveTextColor"/>, then pushes
+    /// the result through the metric item's <see cref="OverlayMetricItemViewModel.ApplyUpdate"/>
+    /// (which only updates properties that actually changed).
+    /// </summary>
+    private void ApplyMetricStyle(OverlayMetricItemViewModel item, MetricSectionId sectionId, string metricId)
+    {
+        AppSettings settings = _settingsService.Settings;
+        AppearanceStyle style = MetricStyleResolver.ResolveEffectiveStyle(settings, sectionId, metricId);
+        ThresholdPolarity polarity = MetricStyleResolver.GetDefaultPolarity(metricId);
+        double value = _telemetryEngine.GetCurrentValue(metricId);
+
+        MetricAppearanceConfig? metricConfig = null;
+        if (settings.Sections != null &&
+            settings.Sections.TryGetValue(sectionId, out var sectionSettings) &&
+            sectionSettings != null &&
+            sectionSettings.Metrics != null &&
+            sectionSettings.Metrics.TryGetValue(metricId, out var config))
+        {
+            metricConfig = config;
+        }
+
+        bool isEnabled = metricConfig?.IsEnabled ?? false;
+        bool showLabel = metricConfig?.ShowLabel ?? false;
+
+        item.ApplyUpdate(
+            unit: GetMetricUnit(metricId),
+            label: showLabel ? GetMetricDisplayName(metricId) : string.Empty,
+            formattedValue: FormatMetricValue(metricId, value),
+            isVisible: isEnabled,
+            showLabel: showLabel,
+            fontColor: MetricStyleResolver.ResolveEffectiveTextColor(style, value, polarity),
+            textOpacity: style.TextOpacity,
+            backgroundColor: style.BackgroundColor,
+            showSparkline: metricId == MetricIds.FpsFrametime && isEnabled);
+    }
+
+    /// <summary>Syncs the section sparkline flag from its child metric items.</summary>
+    private void SyncSectionSparkline(OverlaySectionViewModel section)
+    {
+        bool show = section.Metrics.Any(m => m.ShowSparkline);
+        section.ApplySparkline(show, null);
+    }
+
+    /// <summary>
+    /// Feeds recent frame times from the frame telemetry snapshot into the
+    /// <see cref="FrameGraphSeries"/> ring buffer and, when any metric item or
+    /// section has a sparkline enabled, updates the sparkline points.
+    /// </summary>
+    private void UpdateFrameSparklines()
+    {
+        var snapshot = _frameTelemetrySource?.CurrentSnapshot;
+        if (snapshot == null)
+        {
+            return;
+        }
+
+        var frameTimes = snapshot.RecentFrameTimesMs;
+        if (frameTimes == null || frameTimes.Count == 0)
+        {
+            return;
+        }
+
+        _frameGraphSeries ??= new FrameGraphSeries();
+        _frameGraphSeries.Clear();
+        _frameGraphSeries.AddRange(frameTimes);
+
+        bool anySparklineTarget = _metricItems.Values.Any(item => item.ShowSparkline) || Sections.Any(section => section.ShowSparkline);
+        if (!anySparklineTarget)
+        {
+            return;
+        }
+
+        IReadOnlyList<SparklinePoint> points = CopySeriesPoints();
+
+        foreach (var item in _metricItems.Values)
+        {
+            if (item.ShowSparkline)
+            {
+                item.ApplyUpdate(sparklinePoints: points);
+            }
+        }
+
+        foreach (var section in Sections)
+        {
+            if (section.ShowSparkline)
+            {
+                section.ApplySparkline(showSparkline: true, sparklinePoints: points);
+            }
+        }
+    }
+
+    /// <summary>Converts the frame graph series into normalized sparkline points.</summary>
+    private IReadOnlyList<SparklinePoint> CopySeriesPoints()
+    {
+        int count = _frameGraphSeries!.Count;
+        if (count == 0)
+        {
+            return Array.Empty<SparklinePoint>();
+        }
+
+        var buffer = new SparklinePoint[count];
+        _frameGraphSeries.CopyNormalizedPoints(buffer, SparklineWidth, SparklineHeight);
+        return buffer;
+    }
+
+    private static MetricSectionId ResolveMetricSectionId(string metricId)
+    {
+        return metricId switch
+        {
+            MetricIds.FpsAvg or MetricIds.FpsMax or MetricIds.FpsLow1 or MetricIds.FpsLow01 or MetricIds.FpsFrametime => MetricSectionId.Fps,
+            MetricIds.CpuLoad or MetricIds.CpuTemp => MetricSectionId.Cpu,
+            MetricIds.GpuLoad or MetricIds.GpuTemp => MetricSectionId.Gpu,
+            MetricIds.MemVram or MetricIds.MemRam => MetricSectionId.Memory,
+            _ => MetricSectionId.Fps
+        };
+    }
+
+    private static bool IsKnownMetricId(string? metricId)
+    {
+        return metricId switch
+        {
+            MetricIds.FpsAvg or MetricIds.FpsMax or MetricIds.FpsLow1 or MetricIds.FpsLow01 or MetricIds.FpsFrametime
+                or MetricIds.CpuLoad or MetricIds.CpuTemp or MetricIds.GpuLoad or MetricIds.GpuTemp or MetricIds.MemVram or MetricIds.MemRam => true,
+            _ => false
+        };
+    }
+
+    private static string GetSectionTitle(MetricSectionId sectionId) => sectionId switch
+    {
+        MetricSectionId.Fps => "FPS",
+        MetricSectionId.Cpu => "CPU",
+        MetricSectionId.Gpu => "GPU",
+        MetricSectionId.Memory => "Memory",
+        _ => sectionId.ToString()
+    };
+
+    private static string GetMetricDisplayName(string metricId) => metricId switch
+    {
+        MetricIds.FpsAvg => "FPS",
+        MetricIds.FpsMax => "Max FPS",
+        MetricIds.FpsLow1 => "1% Low",
+        MetricIds.FpsLow01 => "0.1% Low",
+        MetricIds.FpsFrametime => "Frame Time",
+        MetricIds.CpuLoad => "CPU Load",
+        MetricIds.CpuTemp => "CPU Temp",
+        MetricIds.GpuLoad => "GPU Load",
+        MetricIds.GpuTemp => "GPU Temp",
+        MetricIds.MemVram => "VRAM",
+        MetricIds.MemRam => "RAM",
+        _ => metricId
+    };
+
+    private static string GetMetricUnit(string metricId) => metricId switch
+    {
+        MetricIds.FpsAvg or MetricIds.FpsMax or MetricIds.FpsLow1 or MetricIds.FpsLow01 => "FPS",
+        MetricIds.FpsFrametime => "ms",
+        MetricIds.CpuLoad or MetricIds.GpuLoad => "%",
+        MetricIds.CpuTemp or MetricIds.GpuTemp => "°C",
+        MetricIds.MemVram or MetricIds.MemRam => "MB",
+        _ => string.Empty
+    };
+
+    private static string FormatMetricValue(string metricId, double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            return "0";
+        }
+
+        switch (metricId)
+        {
+            case MetricIds.FpsAvg:
+            case MetricIds.FpsMax:
+            case MetricIds.FpsLow1:
+            case MetricIds.FpsLow01:
+                return Math.Round(value).ToString("0");
+            default:
+                return value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     public void Dispose()
