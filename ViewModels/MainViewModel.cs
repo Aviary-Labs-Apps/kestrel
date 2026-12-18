@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kestrel.Core.Interfaces;
 using Kestrel.Core.Models;
+using Kestrel.Metrics;
 using Kestrel.Services;
 using Kestrel.Views;
 
@@ -21,6 +22,180 @@ public sealed record HotkeyKeyOption(string DisplayName, int VirtualKey);
 public sealed record CloseActionOption(string DisplayName, CloseWindowAction Action);
 
 /// <summary>
+/// A single metric section (FPS, CPU, GPU, Memory) in the customization
+/// hierarchy: exposes the section-wide override toggle, the section style
+/// editor, and the child metric items.
+/// </summary>
+public partial class SectionSettingsItemViewModel : ObservableObject
+{
+    private readonly MetricSectionId _sectionId;
+    private readonly SectionAppearanceSettings _sectionSettings;
+    private readonly AppSettings _settings;
+    private readonly ObservableCollection<MetricSettingsItemViewModel> _metrics = new();
+    private readonly Action<string, bool>? _onMetricEnabledChanged;
+
+    public SectionSettingsItemViewModel(
+        MetricSectionId sectionId,
+        SectionAppearanceSettings sectionSettings,
+        AppSettings settings,
+        Action<string, bool>? onMetricEnabledChanged = null)
+    {
+        _sectionId = sectionId;
+        _sectionSettings = sectionSettings ?? throw new ArgumentNullException(nameof(sectionSettings));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _onMetricEnabledChanged = onMetricEnabledChanged;
+
+        var sectionStyle = _sectionSettings.Style ?? throw new ArgumentNullException(nameof(_sectionSettings.Style));
+        SectionStyleEditor = new StyleEditorViewModel(sectionStyle, style => _sectionSettings.Style = style);
+
+        foreach (string metricId in MetricAppearanceModels.GetMetricIdsForSection(_sectionId))
+        {
+            if (_sectionSettings.Metrics != null && _sectionSettings.Metrics.TryGetValue(metricId, out var config))
+            {
+                _metrics.Add(new MetricSettingsItemViewModel(metricId, config, _sectionSettings, _settings, onMetricEnabledChanged));
+            }
+        }
+    }
+
+    public MetricSectionId SectionId => _sectionId;
+
+    public string Title => _sectionId switch
+    {
+        MetricSectionId.Fps => "FPS",
+        MetricSectionId.Cpu => "CPU",
+        MetricSectionId.Gpu => "GPU",
+        MetricSectionId.Memory => "Memory (VRAM + RAM)",
+        _ => _sectionId.ToString()
+    };
+
+    /// <summary>Whether the section overrides its child metrics (mirrors OverrideChildMetrics).</summary>
+    public bool ControlSectionTogether
+    {
+        get => _sectionSettings.OverrideChildMetrics;
+        set
+        {
+            if (_sectionSettings.OverrideChildMetrics == value)
+            {
+                return;
+            }
+
+            _sectionSettings.OverrideChildMetrics = value;
+            OnPropertyChanged(nameof(ControlSectionTogether));
+            NotifyDerivedEditability();
+        }
+    }
+
+    /// <summary>Whether the section style override is active: master control is off and the section overrides child metrics.</summary>
+    public bool IsSectionStyleActive => !_settings.ControlAllSectionsTogether && ControlSectionTogether;
+
+    /// <summary>The section's style editor (wraps the section appearance style).</summary>
+    public StyleEditorViewModel SectionStyleEditor { get; }
+
+    public ObservableCollection<MetricSettingsItemViewModel> Metrics => _metrics;
+
+    public void NotifyDerivedEditability()
+    {
+        OnPropertyChanged(nameof(IsSectionStyleActive));
+        foreach (var metric in _metrics)
+        {
+            metric.NotifyStyleEditability();
+        }
+    }
+}
+
+/// <summary>
+/// A single metric (e.g., fps.avg) in a section: exposes its enabled/label
+/// state, its style editor, and style editability derived from the cascade.
+/// </summary>
+public partial class MetricSettingsItemViewModel : ObservableObject
+{
+    private readonly string _metricId;
+    private readonly SectionAppearanceSettings _sectionSettings;
+    private readonly AppSettings _settings;
+    private readonly MetricAppearanceConfig _config;
+    private readonly Action<string, bool>? _onMetricEnabledChanged;
+
+    public MetricSettingsItemViewModel(
+        string metricId,
+        MetricAppearanceConfig config,
+        SectionAppearanceSettings sectionSettings,
+        AppSettings settings,
+        Action<string, bool>? onMetricEnabledChanged = null)
+    {
+        _metricId = metricId ?? throw new ArgumentNullException(nameof(metricId));
+        _config = config ?? throw new ArgumentNullException(nameof(config));
+        _sectionSettings = sectionSettings ?? throw new ArgumentNullException(nameof(sectionSettings));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _onMetricEnabledChanged = onMetricEnabledChanged;
+
+        var metricStyle = _config.Style ?? throw new ArgumentNullException(nameof(_config.Style));
+        StyleEditor = new StyleEditorViewModel(metricStyle, style => _config.Style = style);
+    }
+
+    public string MetricId => _metricId;
+
+    public string DisplayName => _metricId switch
+    {
+        MetricIds.FpsAvg => "FPS",
+        MetricIds.FpsMax => "Max FPS",
+        MetricIds.FpsLow1 => "1% Low",
+        MetricIds.FpsLow01 => "0.1% Low",
+        MetricIds.FpsFrametime => "Frame Time",
+        MetricIds.CpuLoad => "CPU Load",
+        MetricIds.CpuTemp => "CPU Temp",
+        MetricIds.GpuLoad => "GPU Load",
+        MetricIds.GpuTemp => "GPU Temp",
+        MetricIds.MemVram => "VRAM",
+        MetricIds.MemRam => "RAM",
+        _ => _metricId
+    };
+
+    /// <summary>Whether the metric is enabled; toggling also syncs the metric provider.</summary>
+    public bool IsEnabled
+    {
+        get => _config.IsEnabled;
+        set
+        {
+            if (_config.IsEnabled == value)
+            {
+                return;
+            }
+
+            _config.IsEnabled = value;
+            OnPropertyChanged(nameof(IsEnabled));
+            _onMetricEnabledChanged?.Invoke(_metricId, value);
+        }
+    }
+
+    /// <summary>Whether the metric label is shown.</summary>
+    public bool ShowLabel
+    {
+        get => _config.ShowLabel;
+        set
+        {
+            if (_config.ShowLabel == value)
+            {
+                return;
+            }
+
+            _config.ShowLabel = value;
+            OnPropertyChanged(nameof(ShowLabel));
+        }
+    }
+
+    /// <summary>The metric's style editor (wraps the metric's own appearance style).</summary>
+    public StyleEditorViewModel StyleEditor { get; }
+
+    /// <summary>Whether the metric style editor is editable: master control is off and the section does not override child metrics.</summary>
+    public bool IsMetricStyleEditable => !_settings.ControlAllSectionsTogether && !_sectionSettings.OverrideChildMetrics;
+
+    public void NotifyStyleEditability()
+    {
+        OnPropertyChanged(nameof(IsMetricStyleEditable));
+    }
+}
+
+/// <summary>
 /// Main application view model coordinating all services and settings.
 /// </summary>
 public partial class MainViewModel : ObservableObject, IDisposable
@@ -29,6 +204,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly StartupService _startupService;
     private readonly OverlayWindow _overlayWindow;
     private readonly IEnumerable<IMetricProvider> _metricProviders;
+    private readonly IFrameTelemetrySource? _frameTelemetrySource;
+    private readonly Dictionary<string, IMetricProvider> _providerByMetricId = new();
+    private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
 
     private static readonly ApplicationTheme[] CachedThemes = Enum.GetValues<ApplicationTheme>();
@@ -95,20 +273,112 @@ public partial class MainViewModel : ObservableObject, IDisposable
         SettingsService settingsService,
         OverlayWindow overlayWindow,
         StartupService startupService,
-        IEnumerable<IMetricProvider> metricProviders)
+        IEnumerable<IMetricProvider> metricProviders,
+        IFrameTelemetrySource? frameTelemetrySource = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _overlayWindow = overlayWindow ?? throw new ArgumentNullException(nameof(overlayWindow));
         _startupService = startupService ?? throw new ArgumentNullException(nameof(startupService));
         _metricProviders = metricProviders ?? throw new ArgumentNullException(nameof(metricProviders));
+        _frameTelemetrySource = frameTelemetrySource;
+        foreach (var provider in metricProviders)
+        {
+            if (provider is not null)
+            {
+                _providerByMetricId[provider.Id] = provider;
+            }
+        }
 
         LoadMonitors();
         LoadAvailableProcesses();
         SyncSelectedMonitor();
         SyncSelectedProcess();
 
+        MasterStyleEditor = CreateMasterStyleEditor();
+        BuildSections();
+
         _settingsService.SettingsChanged += OnSettingsChanged;
     }
+
+    /// <summary>Whether all sections are controlled together (master style wins over section and metric styles).</summary>
+    public bool ControlAllSectionsTogether
+    {
+        get => _settingsService.Settings.ControlAllSectionsTogether;
+        set
+        {
+            if (_settingsService.Settings.ControlAllSectionsTogether == value)
+            {
+                return;
+            }
+
+            _settingsService.UpdateProperties(s => s.ControlAllSectionsTogether = value);
+            OnPropertyChanged(nameof(ControlAllSectionsTogether));
+            foreach (var section in _sections)
+            {
+                section.NotifyDerivedEditability();
+            }
+        }
+    }
+
+    /// <summary>The global master appearance style editor.</summary>
+    public StyleEditorViewModel MasterStyleEditor { get; }
+
+    /// <summary>Overlay layout orientation (Horizontal or Vertical).</summary>
+    public OverlayLayoutOrientation LayoutOrientation
+    {
+        get => _settingsService.Settings.LayoutOrientation;
+        set
+        {
+            if (_settingsService.Settings.LayoutOrientation == value)
+            {
+                return;
+            }
+
+            _settingsService.UpdateProperties(s => s.LayoutOrientation = value);
+            OnPropertyChanged();
+        }
+    }
+
+    public static readonly OverlayLayoutOrientation[] LayoutOrientations =
+        [OverlayLayoutOrientation.Horizontal, OverlayLayoutOrientation.Vertical];
+
+    /// <summary>Polling interval in milliseconds (250, 500, or 1000).</summary>
+    public int PollingIntervalMs
+    {
+        get => _settingsService.Settings.PollingIntervalMs;
+        set
+        {
+            if (_settingsService.Settings.PollingIntervalMs == value)
+            {
+                return;
+            }
+
+            _settingsService.UpdateProperties(s => s.PollingIntervalMs = value);
+            PropagatePollingInterval(value);
+            OnPropertyChanged();
+        }
+    }
+
+    public IEnumerable<int> PollingIntervals => AppSettings.SupportedPollingIntervals;
+
+    /// <summary>Whether the FPS section renders a frametime sparkline.</summary>
+    public bool ShowFrametimeSparkline
+    {
+        get => _settingsService.Settings.ShowFrametimeSparkline;
+        set
+        {
+            if (_settingsService.Settings.ShowFrametimeSparkline == value)
+            {
+                return;
+            }
+
+            _settingsService.UpdateProperties(s => s.ShowFrametimeSparkline = value);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The sectioned customization view models (FPS, CPU, GPU, Memory sections).</summary>
+    public ObservableCollection<SectionSettingsItemViewModel> Sections => _sections;
 
     public ApplicationTheme SelectedTheme
     {
@@ -529,6 +799,52 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IsOverlayVisible = !IsOverlayVisible;
     }
 
+    private StyleEditorViewModel CreateMasterStyleEditor()
+    {
+        var masterStyle = _settingsService.Settings.MasterAppearance
+            ?? throw new ArgumentNullException(nameof(_settingsService.Settings.MasterAppearance));
+        return new StyleEditorViewModel(masterStyle, style => _settingsService.UpdateProperties(s => s.MasterAppearance = style));
+    }
+
+    private void BuildSections()
+    {
+        var settings = _settingsService.Settings;
+        if (settings.Sections == null)
+        {
+            settings.Sections = MetricAppearanceModels.DefaultSections();
+        }
+
+        var sections = new ObservableCollection<SectionSettingsItemViewModel>();
+        foreach (MetricSectionId sectionId in Enum.GetValues<MetricSectionId>())
+        {
+            if (!settings.Sections.TryGetValue(sectionId, out var sectionSettings))
+            {
+                sectionSettings = MetricAppearanceModels.CreateSection(sectionId);
+                settings.Sections[sectionId] = sectionSettings;
+            }
+
+            sections.Add(new SectionSettingsItemViewModel(sectionId, sectionSettings, settings, SyncMetricProvider));
+        }
+
+        _sections = sections;
+    }
+
+    private void SyncMetricProvider(string metricId, bool enabled)
+    {
+        if (_providerByMetricId.TryGetValue(metricId, out var provider))
+        {
+            provider.IsEnabled = enabled;
+        }
+    }
+
+    private void PropagatePollingInterval(int pollIntervalMs)
+    {
+        foreach (var provider in _metricProviders.OfType<IPollingIntervalAware>())
+        {
+            provider.SetPollingInterval(pollIntervalMs);
+        }
+    }
+
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(RefreshAllBindings);
@@ -701,6 +1017,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             BackgroundColor = hex;
         }
+    }
+
+    [RelayCommand]
+    private void ResetSessionMax()
+    {
+        _frameTelemetrySource?.ResetSessionMax();
     }
 
     [RelayCommand]

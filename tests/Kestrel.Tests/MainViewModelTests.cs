@@ -1,0 +1,253 @@
+namespace Kestrel.Tests;
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Kestrel.Core.Interfaces;
+using Kestrel.Core.Models;
+using Kestrel.Metrics;
+using Kestrel.Services;
+using Kestrel.ViewModels;
+using Kestrel.Views;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+public sealed class MainViewModelTests
+{
+    // ---------- STA thread helper ----------
+
+    private static void RunOnSta(Action body)
+    {
+        Exception? captured = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                body();
+            }
+            catch (Exception ex)
+            {
+                captured = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join(TimeSpan.FromSeconds(30));
+        if (captured is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(captured).Throw();
+        }
+    }
+
+    // ---------- Test doubles ----------
+
+    private sealed class EmptyScope : IServiceScope
+    {
+        public IServiceProvider ServiceProvider => new EmptyProvider();
+        public void Dispose() { }
+    }
+
+    private sealed class EmptyProvider : IServiceProvider
+    {
+        public object? GetService(Type serviceType) => null;
+    }
+
+    private sealed class EmptyScopeFactory : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new EmptyScope();
+    }
+
+    private sealed class FakeFrameTelemetrySource : IFrameTelemetrySource
+    {
+        public FrameTelemetrySnapshot? CurrentSnapshot { get; set; }
+
+        public bool HasActiveConsumer => false;
+
+        public void RefreshSnapshot() { }
+
+        public void ResetSessionMax() { }
+
+        public void SetConsumerEnabled(string metricId, bool enabled) { }
+
+        public void SetTargetProcess(int? pid, string? processName = null) { }
+    }
+
+    private sealed class StubMetricProvider : IMetricProvider
+    {
+        public StubMetricProvider(string id) => Id = id;
+
+        public string Id { get; }
+
+        public string DisplayName => Id;
+
+        public string Unit => "FPS";
+
+        public bool IsEnabled { get; set; }
+
+        public void Start() { }
+
+        public void Stop() { }
+
+        public void SetTargetProcess(int? pid, string? processName = null) { }
+
+        public double GetCurrentValue() => 0;
+
+        public void Dispose() { }
+    }
+
+    // ---------- Harness ----------
+
+    private sealed class MainViewModelTestHarness : IDisposable
+    {
+        public required SettingsService SettingsService { get; init; }
+        public required MainViewModel ViewModel { get; init; }
+        public List<StubMetricProvider> Providers { get; init; }
+
+        public void Dispose()
+        {
+            try { File.Delete(SettingsPath); } catch { }
+        }
+
+        public string SettingsPath { get; init; }
+    }
+
+    private static MainViewModelTestHarness BuildHarness(
+        Action<AppSettings>? prepareSettings = null,
+        params StubMetricProvider[] providers)
+    {
+        var settingsPath = Path.Combine(Path.GetTempPath(), "kestrel_mainvmtests_" + Guid.NewGuid().ToString("N"));
+        var settingsService = new SettingsService(settingsPath);
+        if (prepareSettings is not null)
+        {
+            prepareSettings(settingsService.Settings);
+        }
+
+        var engine = new TelemetryEngine(new EmptyScopeFactory());
+        var overlayViewModel = new OverlayViewModel(settingsService, engine, null);
+        var overlayWindow = new OverlayWindow(overlayViewModel, settingsService);
+        var startup = new StartupService("kestrel.exe");
+        var frameSource = new FakeFrameTelemetrySource();
+
+        var providerList = providers.ToList();
+        var viewModel = new MainViewModel(settingsService, overlayWindow, startup, providerList, frameSource);
+
+        return new MainViewModelTestHarness
+        {
+            SettingsPath = settingsPath,
+            SettingsService = settingsService,
+            ViewModel = viewModel,
+            Providers = providerList.Cast<StubMetricProvider>().ToList()
+        };
+    }
+
+    private static SectionSettingsItemViewModel GetSection(MainViewModel vm, MetricSectionId sectionId) =>
+        vm.Sections.First(s => s.SectionId == sectionId);
+
+    private static MetricSettingsItemViewModel GetMetric(SectionSettingsItemViewModel section, string metricId) =>
+        section.Metrics.First(m => m.MetricId == metricId);
+
+    // ---------- Tests ----------
+
+    [Fact]
+    public void MasterToggle_DisablesSectionAndMetricStyleEditability()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            var vm = h.ViewModel;
+            var fps = GetSection(vm, MetricSectionId.Fps);
+            var avg = GetMetric(fps, MetricIds.FpsAvg);
+
+            // Default: master control is on, so no section or metric style editability.
+            Assert.True(vm.ControlAllSectionsTogether);
+            Assert.False(fps.IsSectionStyleActive);
+            Assert.False(avg.IsMetricStyleEditable);
+
+            // Turn the master control off: the section style becomes active.
+            vm.ControlAllSectionsTogether = false;
+            Assert.True(fps.IsSectionStyleActive);
+            Assert.False(avg.IsMetricStyleEditable);
+
+            // Turn the section override off: the metric style becomes editable.
+            fps.ControlSectionTogether = false;
+            Assert.False(fps.IsSectionStyleActive);
+            Assert.True(avg.IsMetricStyleEditable);
+        });
+    }
+
+    [Fact]
+    public void SectionToggle_DisablesChildMetricStyleEditability()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            var vm = h.ViewModel;
+            var fps = GetSection(vm, MetricSectionId.Fps);
+
+            vm.ControlAllSectionsTogether = false;
+            Assert.True(fps.IsSectionStyleActive);
+
+            var avg = GetMetric(fps, MetricIds.FpsAvg);
+            Assert.False(avg.IsMetricStyleEditable);
+
+            fps.ControlSectionTogether = false;
+            Assert.False(fps.IsSectionStyleActive);
+            Assert.True(avg.IsMetricStyleEditable);
+        });
+    }
+
+    [Fact]
+    public void TogglingMetric_UpdatesAppSettingsAndProviderIsEnabled()
+    {
+        RunOnSta(() =>
+        {
+            var provider = new StubMetricProvider(MetricIds.FpsAvg) { IsEnabled = true };
+            using var h = BuildHarness(providers: provider);
+            var vm = h.ViewModel;
+            var fps = GetSection(vm, MetricSectionId.Fps);
+            var avg = GetMetric(fps, MetricIds.FpsAvg);
+
+            Assert.True(avg.IsEnabled);
+            Assert.True(provider.IsEnabled);
+
+            avg.IsEnabled = false;
+            Assert.False(avg.IsEnabled);
+            Assert.False(provider.IsEnabled);
+            Assert.False(h.SettingsService.Settings.Sections[MetricSectionId.Fps].Metrics[MetricIds.FpsAvg].IsEnabled);
+
+            avg.IsEnabled = true;
+            Assert.True(avg.IsEnabled);
+            Assert.True(provider.IsEnabled);
+            Assert.True(h.SettingsService.Settings.Sections[MetricSectionId.Fps].Metrics[MetricIds.FpsAvg].IsEnabled);
+        });
+    }
+
+    [Fact]
+    public void MainWindow_XAML_InstantiatesCleanly()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            var window = new MainWindow(h.ViewModel, h.SettingsService);
+            try
+            {
+                Assert.NotNull(window);
+                Assert.Same(h.ViewModel, window.DataContext);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+}

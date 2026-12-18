@@ -10,7 +10,7 @@ using Kestrel.ViewModels;
 /// </summary>
 public partial class StyleAppearanceEditor : UserControl
 {
-    private readonly StyleEditorViewModel _viewModel;
+    private StyleEditorViewModel? _viewModel;
 
     public StyleAppearanceEditor(StyleEditorViewModel viewModel)
     {
@@ -21,9 +21,30 @@ public partial class StyleAppearanceEditor : UserControl
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
 
+    public StyleAppearanceEditor() : base()
+    {
+        InitializeComponent();
+        Loaded += OnLoaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null && DataContext is StyleEditorViewModel vm)
+        {
+            AdoptViewModel(vm);
+        }
+    }
+
+    private void AdoptViewModel(StyleEditorViewModel vm)
+    {
+        _viewModel = vm;
+        UpdateThresholdRowVisibility();
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+    }
+
     private void UpdateThresholdRowVisibility()
     {
-        if (ThresholdRow is not null)
+        if (ThresholdRow is not null && _viewModel is not null)
         {
             ThresholdRow.Visibility = _viewModel.ShowThresholds ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -31,7 +52,7 @@ public partial class StyleAppearanceEditor : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(StyleEditorViewModel.ShowThresholds))
+        if (e.PropertyName == nameof(StyleEditorViewModel.ShowThresholds) && _viewModel is not null)
         {
             UpdateThresholdRowVisibility();
         }
