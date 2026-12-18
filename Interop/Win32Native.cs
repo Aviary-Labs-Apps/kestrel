@@ -219,4 +219,39 @@ public static class Win32Native
     }
 
     #endregion
+
+    #region System Times
+
+    /// <summary>Windows FILETIME structure; 100 ns units since 1601.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FileTime
+    {
+        public ulong LowDateTime;
+        public ulong HighDateTime;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimesNative(out FileTime idleTime, out FileTime kernelTime, out FileTime userTime);
+
+    /// <summary>
+    /// Reads system-wide CPU times via GetSystemTimes. The returned values are
+    /// 100 ns ticks since 1601. Note: kernelTime includes idleTime.
+    /// </summary>
+    public static (ulong Idle, ulong Kernel, ulong User) GetSystemTimes()
+    {
+        if (!GetSystemTimesNative(out FileTime idle, out FileTime kernel, out FileTime user))
+        {
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        return (ToTicks(idle), ToTicks(kernel), ToTicks(user));
+    }
+
+    /// <summary>Converts a FILETIME to a ulong of 100 ns ticks since 1601.</summary>
+    private static ulong ToTicks(FileTime fileTime)
+    {
+        return (ulong)(fileTime.HighDateTime << 32 | fileTime.LowDateTime);
+    }
+
+    #endregion
 }

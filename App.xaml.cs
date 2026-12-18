@@ -57,6 +57,10 @@ public partial class App : Application
         services.AddSingleton<FrameTimeMetricProvider>();
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<FrameTimeMetricProvider>());
 
+        // CPU load metric provider (cpu.load), sampled via Win32 GetSystemTimes.
+        services.AddSingleton<CpuLoadMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<CpuLoadMetricProvider>());
+
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();
         services.AddSingleton<MainViewModel>();
@@ -92,10 +96,12 @@ public partial class App : Application
         _mainViewModel.ThemeChanged += OnThemeSettingChanged;
         _mainViewModel.HotkeyChanged += OnHotkeySettingsChanged;
 
-        // Enable metric providers and start telemetry polling
+        // Enable each metric provider according to its metric id in the
+        // saved appearance settings (instead of blindly enabling every provider).
+        var enabledMetricIds = CollectEnabledMetricIds(_settingsService.Settings);
         foreach (var provider in _serviceProvider.GetServices<IMetricProvider>())
         {
-            provider.IsEnabled = true;
+            provider.IsEnabled = enabledMetricIds.Contains(provider.Id);
         }
         _mainViewModel.ApplyTargetProcess();
         _telemetryEngine.Start();
@@ -114,6 +120,36 @@ public partial class App : Application
         }
 
         InitializeTrayIcon();
+    }
+
+    /// <summary>
+    /// Collects the metric ids that are enabled in the saved appearance settings.
+    /// </summary>
+    private static HashSet<string> CollectEnabledMetricIds(AppSettings settings)
+    {
+        var enabled = new HashSet<string>();
+        if (settings?.Sections == null)
+        {
+            return enabled;
+        }
+
+        foreach (var section in settings.Sections.Values)
+        {
+            if (section?.Metrics == null)
+            {
+                continue;
+            }
+
+            foreach (var entry in section.Metrics)
+            {
+                if (entry.Value?.IsEnabled == true)
+                {
+                    enabled.Add(entry.Key);
+                }
+            }
+        }
+
+        return enabled;
     }
 
     private void InitializeTrayIcon()
