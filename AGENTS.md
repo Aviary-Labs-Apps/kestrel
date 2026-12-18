@@ -77,3 +77,21 @@ Rules:
     - `feat(P1.2): add configurable poll interval and provider gating`
     - `fix(overlay): preserve theme isolation on monitor hotplug`
   - Use an optional commit body (separated by a blank line) to explain *why* when the diff is non-obvious.
+
+### Branch Naming Convention
+
+Every task branch must include a branch type, a task identifier, and a short descriptive slug so any branch maps directly back to its task:
+
+- **Format:** `<type>/<task-id>-<short-slug>`
+  - **`<type>`:** Align with commit types — `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, or `build` (use `hotfix` only for urgent fixes off `main`).
+  - **`<task-id>`:** Required task identifier — use the `ROADMAP.md` / `prompts/` ID (`P#.#`, e.g., `P3.3`) for roadmap work, or an issue/ticket ID (e.g., `gh-42`) for standalone work.
+  - **`<short-slug>`:** Concise lowercase kebab-case summary (`2–5` words using `a-z`, `0-9`, and `-` only; no spaces, underscores, or trailing dots/slashes).
+- **Examples:**
+  - `feat/P3.3-style-appearance-editor`
+  - `fix/P3.2-overlay-xaml-layout`
+  - `test/P4.1-cpu-load-provider`
+  - `fix/gh-42-tray-dpi-scaling`
+- **Branch hygiene:**
+  - Branch from up-to-date `main` and keep each branch scoped to a single task.
+  - Never rely on case-only differences (Windows filesystems are case-insensitive for `.git/refs`).
+  - Delete merged task branches (local and remote) once landed into `main`.
