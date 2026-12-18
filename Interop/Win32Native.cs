@@ -254,4 +254,182 @@ public static class Win32Native
     }
 
     #endregion
+
+    #region MEMORYSTATUSEX & GlobalMemoryStatusEx
+
+    /// <summary>Windows MEMORYSTATUSEX structure (winnt.h).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwFlags;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    /// <summary>
+    /// Queries the system memory status via <c>GlobalMemoryStatusEx</c>.
+    /// The <c>dwLength</c> field is initialized before the call.
+    /// Returns <c>null</c> when the API fails.
+    /// </summary>
+    public static MEMORYSTATUSEX? GetMemoryStatus()
+    {
+        var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+        if (!GlobalMemoryStatusEx(ref status))
+        {
+            return null;
+        }
+
+        return status;
+    }
+
+    #endregion
+
+    #region DXGI / VRAM helpers
+
+    [DllImport("dxgi.dll", EntryPoint = "CreateDXGIFactory1", SetLastError = true)]
+    private static extern int CreateDXGIFactory1(ref Guid riid, out IntPtr ppFactory);
+
+    /// <summary>
+    /// Queries the total local dedicated VRAM usage (bytes) across DXGI adapters,
+    /// using <c>IDXGIAdapter3::QueryVideoMemoryInfo</c> with
+    /// <c>DXGI_MEMORY_SEGMENT_GROUP_LOCAL</c>. Returns <c>null</c> when no
+    /// adapter info is available.
+    /// </summary>
+    public static ulong? GetLocalDedicatedVramUsedBytes()
+    {
+        try
+        {
+            Guid factoryIid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+            if (CreateDXGIFactory1(ref factoryIid, out IntPtr factoryPtr) != 0)
+            {
+                return null;
+            }
+
+            var factory = Marshal.GetTypedObjectForIUnknown(factoryPtr, typeof(IDXGIFactory1)) as IDXGIFactory1;
+            if (factory == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                IntPtr adapterPtr;
+                factory.EnumAdapters1(0, out adapterPtr);
+                if (adapterPtr == IntPtr.Zero)
+                {
+                    return null;
+                }
+
+                // The adapter also supports IDXGIAdapter3; get its IDXGIAdapter3 interface.
+                var adapter3 = Marshal.GetTypedObjectForIUnknown(adapterPtr, typeof(IDXGIAdapter3)) as IDXGIAdapter3;
+                if (adapter3 == null)
+                {
+                    return null;
+                }
+
+                DxgiQueryVideoMemoryInfo info;
+                if (adapter3.QueryVideoMemoryInfo(0, DxgiMemorySegmentGroup.Local, out info) != 0)
+                {
+                    return null;
+                }
+
+                return info.CurrentUsage > 0 ? info.CurrentUsage : (ulong?)null;
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(factory);
+            }
+        }
+        catch
+        {
+            // Any failure (missing DXGI, COM errors, etc.) is treated as "unavailable".
+            return null;
+        }
+    }
+
+    #endregion
+}
+
+// ===================== DXGI / VRAM interop declarations =====================
+
+/// <summary>DXGI_QUERY_VIDEO_MEMORY_INFO (dxgi1_4.idl).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct DxgiQueryVideoMemoryInfo
+{
+    public ulong Budget;
+    public ulong CurrentUsage;
+    public ulong AvailableForReservation;
+    public ulong CurrentReservation;
+}
+
+/// <summary>DXGI_MEMORY_SEGMENT_GROUP (dxgi1_4.idl).</summary>
+public enum DxgiMemorySegmentGroup
+{
+    Local = 0,
+    NonLocal = 1
+}
+
+[ComImport, Guid("aec22fb8-76f3-4639-9be0-28eb43a67a2e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDXGIObject
+{
+    void SetPrivateData(ref Guid Name, uint DataSize, IntPtr pData);
+    void SetPrivateDataInterface(ref Guid Name, IntPtr pUnknown);
+    void GetPrivateData(ref Guid Name, out uint pDataSize, out IntPtr pData);
+    void GetParent(ref Guid riid, out IntPtr ppParent);
+}
+
+[ComImport, Guid("7b7166ec-21c7-44ae-b21a-c9ae321ae369"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDXGIFactory : IDXGIObject
+{
+    int EnumAdapters(uint Adapter, out IntPtr ppAdapter);
+    int MakeWindowAssociation(nint hwnd, uint Flags);
+    int GetWindowAssociation(out nint pWindowHandle);
+    int CreateSwapChain(nint pDevice, IntPtr pDesc, out IntPtr ppSwapChain);
+    int CreateSoftwareAdapter(nint hModule, out IntPtr ppAdapter);
+}
+
+[ComImport, Guid("770aae78-f26f-4dba-a829-253c83d1b387"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDXGIFactory1 : IDXGIFactory
+{
+    int EnumAdapters1(uint Adapter, out IntPtr ppAdapter);
+    bool IsCurrent();
+}
+
+[ComImport, Guid("2411e7e1-12ac-4ccf-bd14-9798e8534dc0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDXGIAdapter : IDXGIObject
+{
+    int EnumOutputs(uint Output, out IntPtr ppOutput);
+    int GetDesc(out IntPtr pDesc);
+    int CheckInterfaceSupport(ref Guid InterfaceName, out IntPtr pUMDVersion);
+}
+
+[ComImport, Guid("29038f61-3839-4626-91fd-086879011a05"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDXGIAdapter1 : IDXGIAdapter
+{
+    int GetDesc1(out IntPtr pDesc);
+}
+
+[ComImport, Guid("0AA1AE0A-FA0E-4B84-8644-E05FF8E5ACB5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDXGIAdapter2 : IDXGIAdapter1
+{
+    int GetDesc2(out IntPtr pDesc);
+}
+
+[ComImport, Guid("645967A4-1392-4310-A798-8053CE3E93FD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDXGIAdapter3 : IDXGIAdapter2
+{
+    int RegisterHardwareContentProtectionTeardownStatusEvent(nint hEvent, out uint dwCookie);
+    void UnregisterHardwareContentProtectionTeardownStatus(uint dwCookie);
+    int QueryVideoMemoryInfo(uint NodeIndex, DxgiMemorySegmentGroup MemorySegmentGroup, out DxgiQueryVideoMemoryInfo pVideoMemoryInfo);
+    int SetVideoMemoryReservation(uint NodeIndex, DxgiMemorySegmentGroup MemorySegmentGroup, ulong Reservation);
+    int RegisterVideoMemoryBudgetChangeNotificationEvent(nint hEvent, out uint dwCookie);
+    void UnregisterVideoMemoryBudgetChangeNotification(uint dwCookie);
 }

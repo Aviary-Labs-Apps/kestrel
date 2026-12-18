@@ -61,6 +61,14 @@ public partial class App : Application
         services.AddSingleton<CpuLoadMetricProvider>();
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<CpuLoadMetricProvider>());
 
+        // System RAM metric provider (mem.ram), sampled via GlobalMemoryStatusEx.
+        services.AddSingleton<SystemRamMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<SystemRamMetricProvider>());
+
+        // GPU dedicated VRAM metric provider (mem.vram), sampled via DXGI QueryVideoMemoryInfo.
+        services.AddSingleton<GpuVramMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<GpuVramMetricProvider>());
+
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();
         services.AddSingleton<MainViewModel>();
