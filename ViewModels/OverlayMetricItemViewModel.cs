@@ -23,6 +23,7 @@ public partial class OverlayMetricItemViewModel : ObservableObject
     private int _textOpacity = 100;
     private string _fontColor = "#FFFFFF";
     private string _backgroundColor = "#000000";
+    private int _backgroundOpacity = 100;
     private bool _showSparkline;
     private IReadOnlyList<SparklinePoint> _sparklinePoints = Array.Empty<SparklinePoint>();
     private int _fontSize = 18;
@@ -44,7 +45,13 @@ public partial class OverlayMetricItemViewModel : ObservableObject
     public string Label
     {
         get => _label;
-        private set => SetProperty(ref _label, value);
+        private set
+        {
+            if (SetProperty(ref _label, value))
+            {
+                OnPropertyChanged(nameof(UnitVisibility));
+            }
+        }
     }
 
     public string FormattedValue
@@ -56,13 +63,25 @@ public partial class OverlayMetricItemViewModel : ObservableObject
     public string Unit
     {
         get => _unit;
-        private set => SetProperty(ref _unit, value);
+        private set
+        {
+            if (SetProperty(ref _unit, value))
+            {
+                OnPropertyChanged(nameof(UnitVisibility));
+            }
+        }
     }
 
     public bool IsVisible
     {
         get => _isVisible;
-        private set => SetProperty(ref _isVisible, value);
+        private set
+        {
+            if (SetProperty(ref _isVisible, value))
+            {
+                OnPropertyChanged(nameof(MetricVisibility));
+            }
+        }
     }
 
     /// <summary>Visibility for the metric item: Visible when the metric is enabled, else Collapsed.</summary>
@@ -71,10 +90,28 @@ public partial class OverlayMetricItemViewModel : ObservableObject
     /// <summary>Visibility for the metric label: Visible when labels are shown, else Collapsed.</summary>
     public Visibility LabelVisibility => ShowLabel ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>
+    /// Visibility for the metric unit: Collapsed when empty or redundant with the visible label
+    /// (for example "FPS" label + "FPS" unit, or "Max FPS" + "FPS").
+    /// </summary>
+    public Visibility UnitVisibility =>
+        string.IsNullOrEmpty(_unit) ||
+        (_showLabel && (string.Equals(_label, _unit, StringComparison.OrdinalIgnoreCase) ||
+                        _label.EndsWith(" " + _unit, StringComparison.OrdinalIgnoreCase)))
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
     public bool ShowLabel
     {
         get => _showLabel;
-        private set => SetProperty(ref _showLabel, value);
+        private set
+        {
+            if (SetProperty(ref _showLabel, value))
+            {
+                OnPropertyChanged(nameof(LabelVisibility));
+                OnPropertyChanged(nameof(UnitVisibility));
+            }
+        }
     }
 
     public SolidColorBrush FontColorBrush
@@ -132,7 +169,8 @@ public partial class OverlayMetricItemViewModel : ObservableObject
         bool? showSparkline = null,
         IReadOnlyList<SparklinePoint>? sparklinePoints = null,
         int? fontSize = null,
-        System.Windows.FontWeight? fontWeight = null)
+        System.Windows.FontWeight? fontWeight = null,
+        int? backgroundOpacity = null)
     {
         if (label != null && label != _label)
         {
@@ -171,10 +209,26 @@ public partial class OverlayMetricItemViewModel : ObservableObject
             OnPropertyChanged(nameof(TextOpacityValue));
         }
 
+        bool backgroundChanged = false;
         if (backgroundColor != null && backgroundColor != _backgroundColor)
         {
             _backgroundColor = backgroundColor;
-            BackgroundColorBrush = CreateFrozenBrush(backgroundColor);
+            backgroundChanged = true;
+        }
+
+        if (backgroundOpacity.HasValue)
+        {
+            int clampedBgOpacity = Math.Clamp(backgroundOpacity.Value, 0, 100);
+            if (clampedBgOpacity != _backgroundOpacity)
+            {
+                _backgroundOpacity = clampedBgOpacity;
+                backgroundChanged = true;
+            }
+        }
+
+        if (backgroundChanged)
+        {
+            BackgroundColorBrush = CreateFrozenBrush(_backgroundColor, _backgroundOpacity);
         }
 
         if (showSparkline.HasValue && showSparkline.Value != _showSparkline)
@@ -201,13 +255,14 @@ public partial class OverlayMetricItemViewModel : ObservableObject
         }
     }
 
-    private static SolidColorBrush CreateFrozenBrush(string hex)
+    internal static SolidColorBrush CreateFrozenBrush(string hex, int opacity = 100)
     {
+        byte alpha = (byte)((Math.Clamp(opacity, 0, 100) * 255) / 100);
         try
         {
             if (ColorConverter.ConvertFromString(hex) is Color color)
             {
-                var brush = new SolidColorBrush(color);
+                var brush = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
                 brush.Freeze();
                 return brush;
             }
@@ -217,7 +272,7 @@ public partial class OverlayMetricItemViewModel : ObservableObject
             // Fallback on unparseable hex.
         }
 
-        var fallback = new SolidColorBrush(Colors.Black);
+        var fallback = new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0));
         fallback.Freeze();
         return fallback;
     }

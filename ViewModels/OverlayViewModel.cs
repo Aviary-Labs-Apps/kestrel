@@ -3,6 +3,7 @@ namespace Kestrel.ViewModels;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Kestrel.Core.Models;
@@ -47,10 +48,12 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
     private readonly Dictionary<MetricSectionId, OverlaySectionViewModel> _sectionViewModels = new();
     private readonly Dictionary<string, OverlayMetricItemViewModel> _metricItems = new();
     private FrameGraphSeries? _frameGraphSeries;
+    private FrameTelemetrySnapshot? _lastSparklineSnapshot;
+    private bool _sparklineDirty = true;
 
-    // Sparkline coordinate bounds used when converting FrameGraphSeries samples.
-    private const double SparklineWidth = 1.0;
-    private const double SparklineHeight = 1.0;
+    // Sparkline coordinate bounds matching the 64x18 Polyline viewport in OverlayWindow.xaml.
+    public const double SparklineWidth = 64.0;
+    public const double SparklineHeight = 18.0;
 
     private SolidColorBrush _backgroundColorBrush = Brushes.Black;
     private SolidColorBrush _fontColorBrush = Brushes.White;
@@ -273,6 +276,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _layoutOrientation, value))
             {
+                OnPropertyChanged(nameof(PanelOrientation));
                 UpdateSettings(s => s.LayoutOrientation = value);
                 foreach (var section in Sections)
                 {
@@ -281,6 +285,12 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             }
         }
     }
+
+    /// <summary>WPF StackPanel orientation matching <see cref="LayoutOrientation"/>.</summary>
+    public Orientation PanelOrientation =>
+        _layoutOrientation == OverlayLayoutOrientation.Vertical
+            ? Orientation.Vertical
+            : Orientation.Horizontal;
 
     /// <summary>
     /// Whether the FPS section renders a frametime sparkline; mirrors AppSettings.ShowFrametimeSparkline.
@@ -292,6 +302,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _showFrametimeSparkline, value))
             {
+                _sparklineDirty = true;
                 UpdateSettings(s => s.ShowFrametimeSparkline = value);
                 SyncSectionSparklines();
                 UpdateFrameSparklines();
@@ -314,13 +325,34 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             {
                 RebuildFontBrush();
             }
+
+            foreach (var item in _metricItems.Values)
+            {
+                ApplyMetricStyle(item, item.SectionId, item.MetricId);
+            }
+
+            if (_sectionViewModels.TryGetValue(MetricSectionId.Fps, out var allFpsSection))
+            {
+                SyncSectionSparkline(allFpsSection);
+            }
+            UpdateFrameSparklines();
             return;
         }
 
         // Metric value updates (e.g., fps.avg) refresh the matching metric item.
         if (IsKnownMetricId(e.PropertyName) && _metricItems.TryGetValue(e.PropertyName, out var metricItem))
         {
-            ApplyMetricStyle(metricItem, ResolveMetricSectionId(e.PropertyName), e.PropertyName);
+            MetricSectionId sectionId = ResolveMetricSectionId(e.PropertyName);
+            ApplyMetricStyle(metricItem, sectionId, e.PropertyName);
+
+            if (sectionId == MetricSectionId.Fps)
+            {
+                if (_sectionViewModels.TryGetValue(MetricSectionId.Fps, out var fpsSection))
+                {
+                    SyncSectionSparkline(fpsSection);
+                }
+                UpdateFrameSparklines();
+            }
         }
 
         if (e.PropertyName == MetricIds.FpsAvg)
@@ -373,7 +405,10 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(LabelVisibility));
             }
-            SetProperty(ref _layoutOrientation, settings.LayoutOrientation, nameof(LayoutOrientation));
+            if (SetProperty(ref _layoutOrientation, settings.LayoutOrientation, nameof(LayoutOrientation)))
+            {
+                OnPropertyChanged(nameof(PanelOrientation));
+            }
             SetProperty(ref _showFrametimeSparkline, settings.ShowFrametimeSparkline, nameof(ShowFrametimeSparkline));
             _isOledBurnInProtectionEnabled = settings.IsOledBurnInProtectionEnabled;
             _pixelShiftDistance = Math.Clamp(settings.PixelShiftDistance, 1, 15);
@@ -518,7 +553,13 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
     private void RebuildSections()
     {
         var settings = _settingsService.Settings;
-        var sectionIds = settings.Sections != null ? settings.Sections.Keys.ToList() : Enum.GetValues<MetricSectionId>().ToList();
+        var sectionIds = Enum.GetValues<MetricSectionId>()
+            .Where(id => settings.Sections == null || settings.Sections.ContainsKey(id))
+            .ToList();
+        if (sectionIds.Count == 0)
+        {
+            sectionIds = Enum.GetValues<MetricSectionId>().ToList();
+        }
 
         var rebuilt = new List<OverlaySectionViewModel>();
         foreach (var sectionId in sectionIds)
@@ -542,11 +583,16 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             rebuilt.Add(section);
         }
 
-        Sections.Clear();
-        foreach (var section in rebuilt)
+        if (!Sections.SequenceEqual(rebuilt))
         {
-            Sections.Add(section);
+            Sections.Clear();
+            foreach (var section in rebuilt)
+            {
+                Sections.Add(section);
+            }
         }
+
+        _sparklineDirty = true;
     }
 
     /// <summary>
@@ -586,16 +632,27 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             textOpacity: style.TextOpacity,
             backgroundColor: style.BackgroundColor,
             showSparkline: metricId == MetricIds.FpsFrametime && isEnabled,
-            fontSize: settings.FontSize,
-            fontWeight: settings.FontWeight);
+            fontSize: Math.Clamp(settings.FontSize, 12, 48),
+            fontWeight: settings.FontWeight,
+            backgroundOpacity: style.BackgroundOpacity);
     }
 
-    /// <summary>Syncs the section sparkline flag from its child metric items.</summary>
+    /// <summary>Syncs the section sparkline flag and pill styling from its child metrics and settings.</summary>
     private void SyncSectionSparkline(OverlaySectionViewModel section)
     {
         bool show = section.Metrics.Any(m => m.ShowSparkline)
             || (section.SectionId == MetricSectionId.Fps && _showFrametimeSparkline);
         section.ApplySparkline(show, null);
+
+        if (section.SectionId == MetricSectionId.Fps)
+        {
+            AppSettings settings = _settingsService.Settings;
+            AppearanceStyle style = MetricStyleResolver.ResolveEffectiveStyle(settings, MetricSectionId.Fps, MetricIds.FpsFrametime);
+            double frameTimeMs = _frameTelemetrySource?.CurrentSnapshot?.AverageFrameTimeMs
+                ?? _telemetryEngine.GetCurrentValue(MetricIds.FpsFrametime);
+            string strokeHex = MetricStyleResolver.ResolveEffectiveTextColor(style, frameTimeMs, ThresholdPolarity.LowerIsBetter);
+            section.ApplySparklineStyle(strokeHex, style.TextOpacity, style.BackgroundColor, style.BackgroundOpacity);
+        }
     }
 
     /// <summary>Re-applies <see cref="SyncSectionSparkline"/> to every section.</summary>
@@ -626,15 +683,20 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _frameGraphSeries ??= new FrameGraphSeries();
-        _frameGraphSeries.Clear();
-        _frameGraphSeries.AddRange(frameTimes);
-
         bool anySparklineTarget = _metricItems.Values.Any(item => item.ShowSparkline) || Sections.Any(section => section.ShowSparkline) || _showFrametimeSparkline;
         if (!anySparklineTarget)
         {
             return;
         }
+
+        if (!_sparklineDirty && ReferenceEquals(snapshot, _lastSparklineSnapshot))
+        {
+            return;
+        }
+
+        _frameGraphSeries ??= new FrameGraphSeries();
+        _frameGraphSeries.Clear();
+        _frameGraphSeries.AddRange(frameTimes);
 
         IReadOnlyList<SparklinePoint> points = CopySeriesPoints();
 
@@ -653,6 +715,9 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
                 section.ApplySparkline(showSparkline: true, sparklinePoints: points);
             }
         }
+
+        _lastSparklineSnapshot = snapshot;
+        _sparklineDirty = false;
     }
 
     /// <summary>Converts the frame graph series into normalized sparkline points.</summary>

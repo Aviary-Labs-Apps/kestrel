@@ -14,21 +14,110 @@
     Topmost="True"
     ResizeMode="NoResize">
 
+    <Window.Resources>
+        <Style x:Key="OverlayText" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Ideal" />
+        </Style>
+    </Window.Resources>
+
     <Grid>
         <!-- Content Container with Padding -->
         <Border
+            x:Name="ContentContainer"
             Padding="{Binding OverlayPadding}"
             CornerRadius="6"
-            Background="{Binding BackgroundColorBrush}">
+            Background="Transparent">
             <Border.RenderTransform>
                 <TranslateTransform X="{Binding PixelShiftOffsetX}" Y="{Binding PixelShiftOffsetY}" />
             </Border.RenderTransform>
-            <ItemsControl x:Name="RootItemsControl" ItemsSource="{Binding Sections}">
+            <ItemsControl x:Name="RootItemsControl" ItemsSource="{Binding Sections}" Focusable="False">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <StackPanel x:Name="RootItemsPanel" Orientation="{Binding LayoutOrientation}" />
+                        <StackPanel x:Name="RootItemsPanel" Orientation="{Binding PanelOrientation}" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel
+                            x:Name="SectionContainerPanel"
+                            Orientation="{Binding PanelOrientation}"
+                            Visibility="{Binding SectionVisibility}">
+                            <ItemsControl ItemsSource="{Binding Metrics}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel x:Name="SectionMetricsPanel" Orientation="{Binding PanelOrientation}" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border
+                                            Margin="2"
+                                            Padding="8,4"
+                                            CornerRadius="6"
+                                            Background="{Binding BackgroundColorBrush}"
+                                            Visibility="{Binding MetricVisibility}">
+                                            <StackPanel
+                                                Orientation="Horizontal"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center">
+                                                <TextBlock
+                                                    Text="{Binding Label}"
+                                                    FontSize="{Binding FontSize}"
+                                                    FontWeight="{Binding FontWeight}"
+                                                    Foreground="{Binding FontColorBrush}"
+                                                    Opacity="{Binding TextOpacityValue}"
+                                                    Visibility="{Binding LabelVisibility}"
+                                                    Style="{StaticResource OverlayText}"
+                                                    Margin="0,0,6,0" />
+                                                <TextBlock
+                                                    Text="{Binding FormattedValue}"
+                                                    FontSize="{Binding FontSize}"
+                                                    FontWeight="{Binding FontWeight}"
+                                                    Foreground="{Binding FontColorBrush}"
+                                                    Opacity="{Binding TextOpacityValue}"
+                                                    Style="{StaticResource OverlayText}" />
+                                                <TextBlock
+                                                    Text="{Binding Unit}"
+                                                    FontSize="{Binding FontSize}"
+                                                    FontWeight="{Binding FontWeight}"
+                                                    Foreground="{Binding FontColorBrush}"
+                                                    Opacity="{Binding TextOpacityValue}"
+                                                    Visibility="{Binding UnitVisibility}"
+                                                    Style="{StaticResource OverlayText}"
+                                                    Margin="4,0,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Optional Frametime Sparkline (FPS section) -->
+                            <Border
+                                Margin="2"
+                                Padding="6,4"
+                                CornerRadius="6"
+                                Background="{Binding SparklineBackgroundBrush}"
+                                Visibility="{Binding SparklineVisibility}"
+                                VerticalAlignment="Center">
+                                <Polyline
+                                    Width="64"
+                                    Height="18"
+                                    Stretch="None"
+                                    ClipToBounds="True"
+                                    Points="{Binding SparklinePointsCollection}"
+                                    Stroke="{Binding SparklineStrokeBrush}"
+                                    Opacity="{Binding SparklineTextOpacity}"
+                                    StrokeThickness="1.5"
+                                    StrokeLineJoin="Round"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" />
+                            </Border>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
             </ItemsControl>
         </Border>
 
