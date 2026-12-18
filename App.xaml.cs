@@ -69,6 +69,10 @@ public partial class App : Application
         services.AddSingleton<GpuVramMetricProvider>();
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<GpuVramMetricProvider>());
 
+        // GPU load metric provider (gpu.load), sampled via PDH Utilization Percentage.
+        services.AddSingleton<GpuLoadMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<GpuLoadMetricProvider>());
+
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();
         services.AddSingleton<MainViewModel>();

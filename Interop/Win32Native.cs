@@ -356,6 +356,156 @@ public static class Win32Native
     }
 
     #endregion
+
+    #region PDH (Performance Counter Data Provider) interop
+
+    // PDH status codes (from pdh.h / pdhmsg.h).
+    public const int PDH_CSTATUS_VALID_DATA = 0;
+    public const int PDH_CSTATUS_NEW_DATA = 1;
+    public const int PDH_CSTATUS_INVALID_DATA = unchecked((int)0xC0000BBA);
+    public const int PDH_MORE_DATA = unchecked((int)0x800007D2);
+
+    // Formatting option: return counter values as doubles (PDH_FMT_DOUBLE).
+    public const int PDH_FMT_DOUBLE = unchecked((int)0x00000200);
+
+    // Counter path for the GPU Engine utilization counter (wildcard instance path).
+    public const string GpuEngineUtilizationCounterPath = @"\GPU Engine(*engtype_3D)\Utilization Percentage";
+
+    /// <summary>
+    /// PDH formatted counter value layout. When the requested format is
+    /// <see cref="PDH_FMT_DOUBLE"/>, the union's first 8 bytes hold the double value.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PdhFmtCounterValue
+    {
+        public int CStatus;
+        public double Value;
+    }
+
+    /// <summary>
+    /// PDH_FMT_COUNTERVALUE_ITEM layout for wildcard counters:
+    /// { LPWSTR szName; PDH_FMT_COUNTERVALUE FmtValue; }.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PdhFmtCounterValueItem
+    {
+        public IntPtr szName;
+        public PdhFmtCounterValue FmtValue;
+    }
+
+    [DllImport("pdh.dll", EntryPoint = "PdhOpenQueryW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int PdhOpenQueryW(string? szDataSource, UIntPtr dwUserData, out IntPtr phQuery);
+
+    [DllImport("pdh.dll", EntryPoint = "PdhAddEnglishCounterW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int PdhAddEnglishCounterW(IntPtr hQuery, string? szFullCounterPath, UIntPtr dwUserData, out IntPtr phCounter);
+
+    [DllImport("pdh.dll", EntryPoint = "PdhCollectQueryData", SetLastError = true)]
+    private static extern int PdhCollectQueryData(IntPtr hQuery);
+
+    [DllImport("pdh.dll", EntryPoint = "PdhGetFormattedCounterArrayW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int PdhGetFormattedCounterArrayW(IntPtr hCounter, int dwFormat, ref int lpdwBufferSize, ref int lpdwItemCount, IntPtr pItems);
+
+    [DllImport("pdh.dll", EntryPoint = "PdhCloseQuery", SetLastError = true)]
+    private static extern int PdhCloseQuery(IntPtr hQuery);
+
+    /// <summary>
+    /// Opens a PDH query and adds the GPU Engine utilization counter
+    /// (<see cref="GpuEngineUtilizationCounterPath"/> with wildcard instances).
+    /// Returns the query and counter handles, or null when PDH is unavailable.
+    /// </summary>
+    public static (IntPtr? Query, IntPtr? Counter)? OpenGpuEngineQuery()
+    {
+        IntPtr query;
+        if (PdhOpenQueryW(null, UIntPtr.Zero, out query) != 0 || query == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        IntPtr counter;
+        if (PdhAddEnglishCounterW(query, GpuEngineUtilizationCounterPath, UIntPtr.Zero, out counter) != 0 || counter == IntPtr.Zero)
+        {
+            PdhCloseQuery(query);
+            return null;
+        }
+
+        return (query, counter);
+    }
+
+    /// <summary>
+    /// Collects the current utilization percentages for each counter instance
+    /// (one value per GPU engine/adapter instance). Returns null when the
+    /// collection is in warm-up (PDH_CSTATUS_INVALID_DATA) or fails.
+    /// </summary>
+    public static double?[]? CollectGpuEngineUtilizations(IntPtr query, IntPtr counter)
+    {
+        // Warm-up: the first collect can return PDH_CSTATUS_INVALID_DATA.
+        int collectStatus = PdhCollectQueryData(query);
+        if (collectStatus != PDH_CSTATUS_VALID_DATA && collectStatus != PDH_CSTATUS_NEW_DATA)
+        {
+            return null;
+        }
+
+        return CollectCounterValues(counter);
+    }
+
+    /// <summary>
+    /// Reads the formatted counter array (requested as doubles) into one
+    /// utilization percentage per instance. Returns null on failure.
+    /// </summary>
+    private static double?[]? CollectCounterValues(IntPtr hCounter)
+    {
+        int bufferSize = 0;
+        int itemCount = 0;
+        int status = PdhGetFormattedCounterArrayW(hCounter, PDH_FMT_DOUBLE, ref bufferSize, ref itemCount, IntPtr.Zero);
+        if (status == PDH_MORE_DATA)
+        {
+            // First call: retrieve the required buffer size and item count.
+            if (itemCount <= 0)
+            {
+                return Array.Empty<double?>();
+            }
+
+            IntPtr pItems = Marshal.AllocHGlobal(Marshal.SizeOf<PdhFmtCounterValueItem>() * itemCount);
+            status = PdhGetFormattedCounterArrayW(hCounter, PDH_FMT_DOUBLE, ref bufferSize, ref itemCount, pItems);
+            if (status != PDH_CSTATUS_VALID_DATA && status != PDH_CSTATUS_NEW_DATA)
+            {
+                Marshal.FreeHGlobal(pItems);
+                return null;
+            }
+
+            var values = new List<double?>();
+            for (int i = 0; i < itemCount; i++)
+            {
+                var item = Marshal.PtrToStructure<PdhFmtCounterValueItem>(IntPtr.Add(pItems, i * Marshal.SizeOf<PdhFmtCounterValueItem>()));
+                values.Add(item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA ? item.FmtValue.Value : null);
+            }
+
+            Marshal.FreeHGlobal(pItems);
+            return values.ToArray();
+        }
+
+        if (status != PDH_CSTATUS_VALID_DATA && status != PDH_CSTATUS_NEW_DATA)
+        {
+            return null;
+        }
+
+        // Buffer already sufficient: no items to read.
+        return Array.Empty<double?>();
+    }
+
+    /// <summary>
+    /// Closes the PDH query handle. The query's counter handles are owned by
+    /// the query and are released with it.
+    /// </summary>
+    public static void CloseGpuEngineQuery(IntPtr query)
+    {
+        if (query != IntPtr.Zero)
+        {
+            PdhCloseQuery(query);
+        }
+    }
+
+    #endregion
 }
 
 // ===================== DXGI / VRAM interop declarations =====================
