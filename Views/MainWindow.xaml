@@ -50,6 +50,20 @@
                     </StackPanel>
                 </Expander>
 
+                <!-- Presets & Import/Export -->
+                <Expander Header="Presets &amp; Import/Export" IsExpanded="True" Margin="0,0,0,10">
+                    <StackPanel Margin="4">
+                        <TextBlock Text="Preset" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding PresetValues}" SelectedItem="{Binding SelectedPreset}" Margin="0,0,0,6" />
+                        <Button Content="Apply Preset" Command="{Binding ApplySelectedPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Steam Minimal" Command="{Binding ApplySteamMinimalPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Esports FPS + Lows" Command="{Binding ApplyEsportsFpsLowsPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Full Hardware HUD" Command="{Binding ApplyFullHardwareHudPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Export JSON" Command="{Binding ExportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Import JSON" Command="{Binding ImportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </Expander>
+
                 <!-- Sectioned metric sections (FPS, CPU, GPU, Memory) -->
                 <ItemsControl ItemsSource="{Binding Sections}" Margin="0,0,0,10">
                     <ItemsControl.ItemTemplate>

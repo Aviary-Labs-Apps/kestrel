@@ -22,6 +22,41 @@ public sealed record HotkeyKeyOption(string DisplayName, int VirtualKey);
 public sealed record CloseActionOption(string DisplayName, CloseWindowAction Action);
 
 /// <summary>
+/// File dialog seam for export/import, so tests can inject fakes.
+/// </summary>
+public interface IFileDialogService
+{
+    string? ShowSaveFileDialog(string filter);
+    string? ShowOpenFileDialog(string filter);
+}
+
+/// <summary>
+/// Default Win32/WinForms file dialog implementation.
+/// </summary>
+public sealed class Win32FileDialogService : IFileDialogService
+{
+    public string? ShowSaveFileDialog(string filter)
+    {
+        using var dialog = new SaveFileDialog { Filter = filter };
+        if (dialog.ShowDialog() == DialogResult.OK)
+        {
+            return dialog.FileName;
+        }
+        return null;
+    }
+
+    public string? ShowOpenFileDialog(string filter)
+    {
+        using var dialog = new OpenFileDialog { Filter = filter };
+        if (dialog.ShowDialog() == DialogResult.OK)
+        {
+            return dialog.FileName;
+        }
+        return null;
+    }
+}
+
+/// <summary>
 /// A single metric section (FPS, CPU, GPU, Memory) in the customization
 /// hierarchy: exposes the section-wide override toggle, the section style
 /// editor, and the child metric items.
@@ -231,11 +266,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly IEnumerable<IMetricProvider> _metricProviders;
     private readonly IFrameTelemetrySource? _frameTelemetrySource;
     private readonly BenchmarkService _benchmarkService;
+    private readonly IFileDialogService _fileDialogService;
     private readonly Dictionary<string, IMetricProvider> _providerByMetricId = new();
     private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
     private OverlayViewModel? _overlayViewModel;
     private EventHandler? _displaySettingsChangedHandler;
+    private AppearanceStyle? _masterStyleEditorStyle;
 
     private static readonly ApplicationTheme[] CachedThemes = Enum.GetValues<ApplicationTheme>();
     private static readonly TargetMode[] CachedTargetModes = Enum.GetValues<TargetMode>();
@@ -273,12 +310,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         new("Minimize to Tray", CloseWindowAction.MinimizeToTray),
         new("Exit", CloseWindowAction.Exit)
     ];
+    private static readonly OverlayPreset[] CachedPresetValues =
+    [
+        OverlayPreset.SteamMinimal,
+        OverlayPreset.EsportsFpsLows,
+        OverlayPreset.FullHardwareHud
+    ];
 
     public event Action<ApplicationTheme>? ThemeChanged;
     public event Action? HotkeyChanged;
 
     [ObservableProperty]
     private ObservableCollection<MonitorInfo> _monitors = new();
+
+    [ObservableProperty]
+    private OverlayPreset? _selectedPreset;
+
+    [ObservableProperty]
+    private string? _statusMessage;
 
     [ObservableProperty]
     private MonitorInfo _selectedMonitor = new();
@@ -297,6 +346,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<HotkeyKeyOption> HotkeyKeys => CachedHotkeyKeys;
     public IReadOnlyList<CloseActionOption> CloseWindowActions => CachedCloseWindowActions;
 
+    /// <summary>Available overlay preset values for the preset selector.</summary>
+    public OverlayPreset[] PresetValues => CachedPresetValues;
+
     public MainViewModel(
         SettingsService settingsService,
         OverlayWindow overlayWindow,
@@ -304,7 +356,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IEnumerable<IMetricProvider> metricProviders,
         IFrameTelemetrySource? frameTelemetrySource = null,
         OverlayViewModel? overlayViewModel = null,
-        BenchmarkService? benchmarkService = null)
+        BenchmarkService? benchmarkService = null,
+        IFileDialogService? fileDialogService = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _overlayWindow = overlayWindow ?? throw new ArgumentNullException(nameof(overlayWindow));
@@ -313,6 +366,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _metricProviders = metricProviders ?? throw new ArgumentNullException(nameof(metricProviders));
         _frameTelemetrySource = frameTelemetrySource;
         _benchmarkService = benchmarkService ?? new BenchmarkService();
+        _fileDialogService = fileDialogService ?? new Win32FileDialogService();
         if (_frameTelemetrySource is FpsMetricProvider fpsProvider)
         {
             // Forward exact frame deltas from the shared ETW session into the
@@ -333,7 +387,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         SyncSelectedProcess();
 
         MasterStyleEditor = CreateMasterStyleEditor();
-        BuildSections();
+        _masterStyleEditorStyle = _settingsService.Settings.MasterAppearance;
+        RebuildSectionsFromSettings();
 
         _settingsService.SettingsChanged += OnSettingsChanged;
 
@@ -362,7 +417,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The global master appearance style editor.</summary>
-    public StyleEditorViewModel MasterStyleEditor { get; }
+    public StyleEditorViewModel MasterStyleEditor { get; private set; }
 
     /// <summary>Overlay layout orientation (Horizontal or Vertical).</summary>
     public OverlayLayoutOrientation LayoutOrientation
@@ -1004,6 +1059,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Applies an overlay preset and immediately refreshes the view model
+    /// state (section ViewModels included).
+    /// </summary>
+    public void ApplyPreset(OverlayPreset preset)
+    {
+        _settingsService.ApplyPreset(preset);
+        RefreshAllBindings();
+    }
+
     public void ToggleOverlayVisibilityFromHotkey()
     {
         IsOverlayVisible = !IsOverlayVisible;
@@ -1016,7 +1081,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         return new StyleEditorViewModel(masterStyle, style => _settingsService.UpdateProperties(s => s.MasterAppearance = style));
     }
 
-    private void BuildSections()
+    private void RebuildSectionsFromSettings()
     {
         var settings = _settingsService.Settings;
         if (settings.Sections == null)
@@ -1034,6 +1099,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             sections.Add(new SectionSettingsItemViewModel(sectionId, sectionSettings, settings, SyncMetricProvider, _settingsService));
+        }
+
+        // Sync provider enabled state with the (possibly preset-changed) metric configs.
+        foreach (var section in sections)
+        {
+            foreach (var metric in section.Metrics)
+            {
+                if (_providerByMetricId.TryGetValue(metric.MetricId, out var provider))
+                {
+                    provider.IsEnabled = metric.IsEnabled;
+                }
+            }
         }
 
         _sections = sections;
@@ -1067,6 +1144,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             SyncSelectedMonitor();
             SyncSelectedProcess();
+            RebuildSectionsFromSettings();
+            var masterStyle = _settingsService.Settings.MasterAppearance;
+            if (!ReferenceEquals(_masterStyleEditorStyle, masterStyle))
+            {
+                _masterStyleEditorStyle = masterStyle;
+                MasterStyleEditor = CreateMasterStyleEditor();
+            }
             OnPropertyChanged(string.Empty);
         }
         finally
@@ -1271,6 +1355,72 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ApplyTargetProcess();
         ThemeChanged?.Invoke(_settingsService.Settings.Theme);
         HotkeyChanged?.Invoke();
+    }
+
+    [RelayCommand]
+    private void ApplySelectedPreset()
+    {
+        if (SelectedPreset is { } preset)
+        {
+            ApplyPreset(preset);
+        }
+    }
+
+    [RelayCommand]
+    private void ApplySteamMinimalPreset()
+    {
+        ApplyPreset(OverlayPreset.SteamMinimal);
+    }
+
+    [RelayCommand]
+    private void ApplyEsportsFpsLowsPreset()
+    {
+        ApplyPreset(OverlayPreset.EsportsFpsLows);
+    }
+
+    [RelayCommand]
+    private void ApplyFullHardwareHudPreset()
+    {
+        ApplyPreset(OverlayPreset.FullHardwareHud);
+    }
+
+    [RelayCommand]
+    private void ExportSettings()
+    {
+        string? path = _fileDialogService.ShowSaveFileDialog("Kestrel settings (*.json)|*.json");
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _settingsService.ExportSettings(path);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void ImportSettings()
+    {
+        string? path = _fileDialogService.ShowOpenFileDialog("Kestrel settings (*.json)|*.json");
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _settingsService.ImportSettings(path);
+            RefreshAllBindings();
+        }
+        catch (SettingsImportException ex)
+        {
+            StatusMessage = ex.Message;
+        }
     }
 
     public void Dispose()
