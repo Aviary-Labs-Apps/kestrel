@@ -31,6 +31,9 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 - **Elevated Auto-Startup:** Registers a highest-privilege Windows Task Scheduler entry (`ONLOGON`) when launch-at-startup is enabled so elevated ETW capture starts cleanly at login.
 - **One-Click Reset:** Restore all visual, hotkey, and behavior preferences to factory defaults at any time.
 
+### Bug Reporting & Feature Suggestions
+- **In-App Feedback:** Use the "Report a Bug or Suggest a Feature" button in MainWindow to open a modal feedback dialog; submissions are sent as GitHub issues in `danieledwardharrington/kestrel` via Octokit (with an unauthenticated pre-filled new-issue URL fallback when no token is configured).
+
 ---
 
 ## Anti-Cheat Compatibility

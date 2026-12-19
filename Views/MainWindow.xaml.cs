@@ -23,6 +23,12 @@ public partial class MainWindow : FluentWindow
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         DataContext = _viewModel;
 
+        // The feedback dialog is shown modally with this window as owner.
+        if (_viewModel.FeedbackDialog is { } feedbackDialog)
+        {
+            feedbackDialog.Owner = this;
+        }
+
         InitializeComponent();
     }
 

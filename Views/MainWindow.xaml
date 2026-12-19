@@ -28,6 +28,9 @@
         <ScrollViewer Grid.Row="1" Padding="20,12,20,20">
             <StackPanel>
 
+                <!-- Feedback trigger -->
+                <Button Content="Report a Bug or Suggest a Feature" Command="{Binding OpenFeedbackCommand}" Margin="0,0,0,10" />
+
                 <!-- Master Appearance -->
                 <Expander Header="Master Appearance" IsExpanded="False" Margin="0,0,0,10">
                     <StackPanel Margin="4">
