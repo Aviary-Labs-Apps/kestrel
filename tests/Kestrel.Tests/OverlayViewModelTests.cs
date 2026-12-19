@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using System.Windows;
 using Kestrel.Core.Interfaces;
 using Kestrel.Core.Models;
 using Kestrel.Metrics;
@@ -323,6 +324,34 @@ public sealed class OverlayViewModelTests
                     Assert.True(config.ShowLabel);
                 }
             }
+        });
+    }
+
+    [Fact]
+    public void OverlayMetricItemViewModel_UnitVisibility_FpsCountMetricsAlwaysCollapseUnit()
+    {
+        RunOnSta(() =>
+        {
+            // fps.avg with ShowLabel = true: label "FPS" visible, redundant "FPS" unit collapsed.
+            var avgItem = new OverlayMetricItemViewModel(MetricSectionId.Fps, MetricIds.FpsAvg);
+            avgItem.ApplyUpdate(label: "FPS", formattedValue: "153", unit: "FPS", showLabel: true);
+            Assert.True(avgItem.ShowLabel);
+            Assert.Equal(Visibility.Visible, avgItem.LabelVisibility);
+            Assert.Equal(Visibility.Collapsed, avgItem.UnitVisibility);
+
+            // ShowLabel = false: only the number renders (label and unit collapsed).
+            avgItem.ApplyUpdate(showLabel: false);
+            Assert.False(avgItem.ShowLabel);
+            Assert.Equal(Visibility.Collapsed, avgItem.LabelVisibility);
+            Assert.Equal(Visibility.Collapsed, avgItem.UnitVisibility);
+
+            // Non-FPS metrics (fps.frametime) keep their unit visible even with ShowLabel = false.
+            var ftItem = new OverlayMetricItemViewModel(MetricSectionId.Fps, MetricIds.FpsFrametime);
+            ftItem.ApplyUpdate(label: "Frame Time", formattedValue: "16.6", unit: "ms", showLabel: true);
+            Assert.Equal(Visibility.Visible, ftItem.UnitVisibility);
+            ftItem.ApplyUpdate(showLabel: false);
+            Assert.Equal(Visibility.Collapsed, ftItem.LabelVisibility);
+            Assert.Equal(Visibility.Visible, ftItem.UnitVisibility);
         });
     }
 }

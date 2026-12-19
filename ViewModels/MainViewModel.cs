@@ -69,18 +69,21 @@ public partial class SectionSettingsItemViewModel : ObservableObject
     private readonly SettingsService? _settingsService;
     private readonly ObservableCollection<MetricSettingsItemViewModel> _metrics = new();
     private readonly Action<string, bool>? _onMetricEnabledChanged;
+    private readonly Action<string, bool>? _onMetricShowLabelChanged;
 
     public SectionSettingsItemViewModel(
         MetricSectionId sectionId,
         SectionAppearanceSettings sectionSettings,
         AppSettings settings,
         Action<string, bool>? onMetricEnabledChanged = null,
+        Action<string, bool>? onMetricShowLabelChanged = null,
         SettingsService? settingsService = null)
     {
         _sectionId = sectionId;
         _sectionSettings = sectionSettings ?? throw new ArgumentNullException(nameof(sectionSettings));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _onMetricEnabledChanged = onMetricEnabledChanged;
+        _onMetricShowLabelChanged = onMetricShowLabelChanged;
         _settingsService = settingsService;
 
         var sectionStyle = _sectionSettings.Style ?? throw new ArgumentNullException(nameof(_sectionSettings.Style));
@@ -90,7 +93,7 @@ public partial class SectionSettingsItemViewModel : ObservableObject
         {
             if (_sectionSettings.Metrics != null && _sectionSettings.Metrics.TryGetValue(metricId, out var config))
             {
-                _metrics.Add(new MetricSettingsItemViewModel(metricId, config, _sectionSettings, _settings, onMetricEnabledChanged, _settingsService));
+                _metrics.Add(new MetricSettingsItemViewModel(metricId, config, _sectionSettings, _settings, onMetricEnabledChanged, onMetricShowLabelChanged));
             }
         }
     }
@@ -174,7 +177,7 @@ public partial class MetricSettingsItemViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly MetricAppearanceConfig _config;
     private readonly Action<string, bool>? _onMetricEnabledChanged;
-    private readonly SettingsService? _settingsService;
+    private readonly Action<string, bool>? _onMetricShowLabelChanged;
 
     public MetricSettingsItemViewModel(
         string metricId,
@@ -182,14 +185,14 @@ public partial class MetricSettingsItemViewModel : ObservableObject
         SectionAppearanceSettings sectionSettings,
         AppSettings settings,
         Action<string, bool>? onMetricEnabledChanged = null,
-        SettingsService? settingsService = null)
+        Action<string, bool>? onMetricShowLabelChanged = null)
     {
         _metricId = metricId ?? throw new ArgumentNullException(nameof(metricId));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _sectionSettings = sectionSettings ?? throw new ArgumentNullException(nameof(sectionSettings));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _onMetricEnabledChanged = onMetricEnabledChanged;
-        _settingsService = settingsService;
+        _onMetricShowLabelChanged = onMetricShowLabelChanged;
 
         var metricStyle = _config.Style ?? throw new ArgumentNullException(nameof(_config.Style));
         StyleEditor = new StyleEditorViewModel(metricStyle, style => _config.Style = style);
@@ -244,27 +247,11 @@ public partial class MetricSettingsItemViewModel : ObservableObject
             _config.ShowLabel = value;
             OnPropertyChanged(nameof(ShowLabel));
 
-            // Persist the change so the overlay (which rebuilds from settings)
-            // picks up the new label visibility.
-            if (_settingsService is not null)
-            {
-                _settingsService.UpdateProperties(s =>
-                {
-                    if (s.Sections == null)
-                    {
-                        return;
-                    }
-
-                    foreach (var section in s.Sections.Values)
-                    {
-                        if (section?.Metrics != null && section.Metrics.TryGetValue(_metricId, out var config))
-                        {
-                            config.ShowLabel = value;
-                            break;
-                        }
-                    }
-                });
-            }
+            // Persist the change (and raise SettingsChanged for the overlay)
+            // through the MainViewModel sync callback, which suppresses the
+            // MainViewModel's own settings-changed rebuild so the section
+            // Expanders are not recreated (and collapsed).
+            _onMetricShowLabelChanged?.Invoke(_metricId, value);
         }
     }
 
@@ -1124,7 +1111,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 settings.Sections[sectionId] = sectionSettings;
             }
 
-            sections.Add(new SectionSettingsItemViewModel(sectionId, sectionSettings, settings, SyncMetricProvider, _settingsService));
+            sections.Add(new SectionSettingsItemViewModel(sectionId, sectionSettings, settings, SyncMetricProvider, SyncMetricShowLabel, _settingsService));
         }
 
         // Sync provider enabled state with the (possibly preset-changed) metric configs.
@@ -1169,6 +1156,38 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     if (section?.Metrics != null && section.Metrics.TryGetValue(metricId, out var config))
                     {
                         config.IsEnabled = enabled;
+                        break;
+                    }
+                }
+            });
+        }
+        finally
+        {
+            _isUpdatingSettings = false;
+        }
+    }
+
+    private void SyncMetricShowLabel(string metricId, bool showLabel)
+    {
+        // Persist the change and raise SettingsChanged so OverlayViewModel
+        // updates the overlay immediately. Suppress our own OnSettingsChanged
+        // handler (via _isUpdatingSettings) so the section Expanders in
+        // MainWindow are not rebuilt and collapsed while toggling checkboxes.
+        _isUpdatingSettings = true;
+        try
+        {
+            _settingsService.UpdateProperties(s =>
+            {
+                if (s.Sections == null)
+                {
+                    return;
+                }
+
+                foreach (var section in s.Sections.Values)
+                {
+                    if (section?.Metrics != null && section.Metrics.TryGetValue(metricId, out var config))
+                    {
+                        config.ShowLabel = showLabel;
                         break;
                     }
                 }

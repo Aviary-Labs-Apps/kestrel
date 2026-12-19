@@ -743,7 +743,7 @@ public sealed class OverlayWindowTests
     }
 
     [Fact]
-    public void OverlayWindow_MetricWithExplicitShowLabelFalse_HidesLabel_AndShowsUnitAfterValue()
+    public void OverlayWindow_MetricWithExplicitShowLabelFalse_HidesLabel_AndUnitForFpsCountMetrics()
     {
         RunOnSta(() =>
         {
@@ -752,7 +752,12 @@ public sealed class OverlayWindowTests
             {
                 var fps = s.Sections[MetricSectionId.Fps];
                 fps.Metrics[MetricIds.FpsMax].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsLow1].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsLow01].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsAvg].ShowLabel = false;
                 fps.Metrics[MetricIds.FpsMax].ShowLabel = false;
+                fps.Metrics[MetricIds.FpsLow1].ShowLabel = false;
+                fps.Metrics[MetricIds.FpsLow01].ShowLabel = false;
             });
             var window = new OverlayWindow(h.ViewModel, h.SettingsService);
             try
@@ -760,13 +765,19 @@ public sealed class OverlayWindowTests
                 window.Show();
                 PumpDispatcher(window);
 
-                var pill = FindVisualChildren<Border>(window)
-                    .Single(b => b.DataContext is OverlayMetricItemViewModel m && m.MetricId == MetricIds.FpsMax);
-                var texts = FindVisualChildren<TextBlock>(pill).ToList();
-                // Label hidden; the unit falls back to being shown after the value.
-                Assert.Equal(Visibility.Collapsed, texts[0].Visibility);
-                Assert.Equal("FPS", texts[2].Text);
-                Assert.Equal(Visibility.Visible, texts[2].Visibility);
+                foreach (string metricId in new[] { MetricIds.FpsAvg, MetricIds.FpsMax, MetricIds.FpsLow1, MetricIds.FpsLow01 })
+                {
+                    var pill = FindVisualChildren<Border>(window)
+                        .Single(b => b.DataContext is OverlayMetricItemViewModel m && m.MetricId == metricId);
+                    var texts = FindVisualChildren<TextBlock>(pill).ToList();
+                    Assert.Equal(3, texts.Count);
+                    // With ShowLabel = false on an fps count metric, both the
+                    // label and the trailing "FPS" unit are collapsed; only
+                    // the numeric value remains visible.
+                    Assert.Equal(Visibility.Collapsed, texts[0].Visibility);
+                    Assert.Equal(Visibility.Visible, texts[1].Visibility);
+                    Assert.Equal(Visibility.Collapsed, texts[2].Visibility);
+                }
             }
             finally
             {

@@ -91,23 +91,33 @@ public partial class OverlayMetricItemViewModel : ObservableObject
     public Visibility LabelVisibility => ShowLabel ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
-    /// Visibility for the metric unit: Collapsed when empty or redundant with the visible label
-    /// (for example "FPS" label + "FPS" unit, "Max FPS" + "FPS", or "1% Low" + "FPS").
-    /// When <see cref="ShowLabel"/> is false, the unit remains visible as the only text.
+    /// Visibility for the metric unit: Collapsed when empty, redundant with the visible
+    /// label (for example "FPS" label + "FPS" unit, "Max FPS" + "FPS", or "1% Low" + "FPS"),
+    /// or always redundant for the fps count metrics (fps.avg, fps.max, fps.low1,
+    /// fps.low01) so that hiding the label leaves only the number (no trailing "FPS").
+    /// Non-FPS metrics keep their unit visible even when <see cref="ShowLabel"/> is false.
     /// </summary>
     public Visibility UnitVisibility =>
-        string.IsNullOrEmpty(_unit) ||
-        (_showLabel && (string.Equals(_label, _unit, StringComparison.OrdinalIgnoreCase) ||
-                        _label.EndsWith(" " + _unit, StringComparison.OrdinalIgnoreCase) ||
-                        IsRedundantUnitWithLabel()))
+        string.IsNullOrEmpty(_unit) || IsRedundantUnitWithLabel() || IsRedundantWithVisibleLabel()
             ? Visibility.Collapsed
             : Visibility.Visible;
+
+    /// <summary>
+    /// Whether the unit duplicates the visible label text: the unit equals the label,
+    /// or the label ends with the unit (only relevant when labels are shown).
+    /// </summary>
+    private bool IsRedundantWithVisibleLabel() =>
+        _showLabel &&
+        (string.Equals(_label, _unit, StringComparison.OrdinalIgnoreCase) ||
+         _label.EndsWith(" " + _unit, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Whether this metric's unit duplicates information already conveyed by the metric's
     /// display label even though the label text does not contain the unit: the fps count
     /// metrics (fps.avg, fps.max, fps.low1, fps.low01) identify the FPS unit through the
     /// metric identity even though their display names ("1% Low", "0.1% Low") omit it.
+    /// For these metrics the unit is always collapsed: when the label is hidden,
+    /// only the number renders (no trailing "FPS").
     /// </summary>
     private bool IsRedundantUnitWithLabel() => MetricId is MetricIds.FpsAvg or MetricIds.FpsMax or MetricIds.FpsLow1 or MetricIds.FpsLow01;
 

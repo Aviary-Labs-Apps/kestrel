@@ -302,10 +302,29 @@ public sealed class MainViewModelTests
             // Default: every metric config shows its label.
             Assert.True(max.ShowLabel);
 
-            // Toggle off: the setting is persisted.
+            // Toggling ShowLabel must persist to settings and raise
+            // SettingsService.SettingsChanged (overlay updates) without
+            // replacing MainViewModel.Sections / section view models.
+            var sectionsBefore = h.ViewModel.Sections;
+            var sectionVmBefore = GetSection(h.ViewModel, MetricSectionId.Fps);
+            var settingsChangedCount = 0;
+            h.SettingsService.SettingsChanged += (sender, e) => settingsChangedCount++;
+
+            // Toggle off: the setting is persisted and SettingsChanged fires,
+            // but the section Expander view models are not replaced.
             max.ShowLabel = false;
             Assert.False(max.ShowLabel);
+            Assert.Equal(1, settingsChangedCount);
+            Assert.Same(sectionsBefore, h.ViewModel.Sections);
+            Assert.Same(sectionVmBefore, GetSection(h.ViewModel, MetricSectionId.Fps));
             Assert.False(new SettingsService(h.SettingsPath).Settings.Sections[MetricSectionId.Fps].Metrics[MetricIds.FpsMax].ShowLabel);
+
+            // The overlay picked up the new label visibility via SettingsChanged.
+            var overlayMax = h.OverlayViewModel.Sections
+                .First(s => s.SectionId == MetricSectionId.Fps)
+                .Metrics
+                .First(m => m.MetricId == MetricIds.FpsMax);
+            Assert.False(overlayMax.ShowLabel);
 
             // Toggle on again.
             max.ShowLabel = true;
