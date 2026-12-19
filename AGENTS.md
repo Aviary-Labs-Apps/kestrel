@@ -21,7 +21,7 @@ Phased feature plans (sized for small, local-AI tasks) live in `ROADMAP.md`.
 Never save or copy built exes to ad-hoc paths. When generating a build for testing, always publish into the artifacts folder:
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained false -o artifacts/publish
+dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained false -o artifacts/publish
 ```
 
 Rules:

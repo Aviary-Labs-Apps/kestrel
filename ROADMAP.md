@@ -42,7 +42,7 @@ When handing a task from this plan to **Claude Code** running **Flint 1.1** loca
 4. **Record completion in the task's prompt file:** Before finishing the session, the agent must update that task's markdown file under `prompts/` (`Status: Completed` + `## Completion Notes` with files modified, verification commands run, and any notes for downstream tasks — or delete the file if you prefer a zero-backlog directory).
 5. **Publish at the end of each phase** using the canonical command in [AGENTS.md](AGENTS.md):
    ```powershell
-   dotnet publish -c Release -r win-x64 --self-contained false -o artifacts/publish
+   dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained false -o artifacts/publish
    ```
 
 ---

@@ -98,14 +98,14 @@ dotnet build -c Release
 For local testing builds (framework-dependent, matching `AGENTS.md`):
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained false -o artifacts/publish
+dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained false -o artifacts/publish
 ```
 
 ### 2. Publish a Standalone Single-File Executable
 Because `Microsoft.Diagnostics.Tracing.TraceEvent` bundles native libraries, include native extraction flags when publishing a self-contained binary:
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained true `
+dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true
@@ -120,7 +120,7 @@ bin\Release\net11.0-windows10.0.19041.0\win-x64\publish\Kestrel.exe
 To package Kestrel into an installer (`Kestrel-Setup.exe`) using [Inno Setup](https://jrsoftware.org/isinfo.php) (requires your own `Kestrel.iss` script, not included in this repository):
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false
+dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\Kestrel.iss
 ```
 
