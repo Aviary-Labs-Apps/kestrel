@@ -271,9 +271,11 @@ public static class Win32Native
         public ulong ullAvailPageFile;
         public ulong ullTotalVirtual;
         public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
     /// <summary>
@@ -307,14 +309,14 @@ public static class Win32Native
     /// </summary>
     public static ulong? GetLocalDedicatedVramUsedBytes()
     {
+        Guid factoryIid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+        if (CreateDXGIFactory1(ref factoryIid, out IntPtr factoryPtr) != 0)
+        {
+            return null;
+        }
+
         try
         {
-            Guid factoryIid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
-            if (CreateDXGIFactory1(ref factoryIid, out IntPtr factoryPtr) != 0)
-            {
-                return null;
-            }
-
             var factory = Marshal.GetTypedObjectForIUnknown(factoryPtr, typeof(IDXGIFactory1)) as IDXGIFactory1;
             if (factory == null)
             {
@@ -324,26 +326,47 @@ public static class Win32Native
             try
             {
                 IntPtr adapterPtr;
-                factory.EnumAdapters1(0, out adapterPtr);
-                if (adapterPtr == IntPtr.Zero)
+                if (factory.EnumAdapters1(0, out adapterPtr) != 0 || adapterPtr == IntPtr.Zero)
                 {
                     return null;
                 }
 
-                // The adapter also supports IDXGIAdapter3; get its IDXGIAdapter3 interface.
-                var adapter3 = Marshal.GetTypedObjectForIUnknown(adapterPtr, typeof(IDXGIAdapter3)) as IDXGIAdapter3;
-                if (adapter3 == null)
+                try
                 {
-                    return null;
-                }
+                    // The adapter also supports IDXGIAdapter3; get its IDXGIAdapter3 interface.
+                    Guid adapter3Iid = new Guid("645967A4-1392-4310-A798-8053CE3E93FD");
+                    IntPtr adapter3Ptr;
+                    if (Marshal.QueryInterface(adapterPtr, adapter3Iid, out adapter3Ptr) != 0 || adapter3Ptr == IntPtr.Zero)
+                    {
+                        return null;
+                    }
 
-                DxgiQueryVideoMemoryInfo info;
-                if (adapter3.QueryVideoMemoryInfo(0, DxgiMemorySegmentGroup.Local, out info) != 0)
+                    var adapter3 = Marshal.GetTypedObjectForIUnknown(adapter3Ptr, typeof(IDXGIAdapter3)) as IDXGIAdapter3;
+                    if (adapter3 == null)
+                    {
+                        return null;
+                    }
+
+                    try
+                    {
+                        DxgiQueryVideoMemoryInfo info;
+                        if (adapter3.QueryVideoMemoryInfo(0, DxgiMemorySegmentGroup.Local, out info) != 0)
+                        {
+                            return null;
+                        }
+
+                        return info.CurrentUsage > 0 ? info.CurrentUsage : (ulong?)null;
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(adapter3);
+                        Marshal.Release(adapter3Ptr);
+                    }
+                }
+                finally
                 {
-                    return null;
+                    Marshal.Release(adapterPtr);
                 }
-
-                return info.CurrentUsage > 0 ? info.CurrentUsage : (ulong?)null;
             }
             finally
             {
@@ -354,6 +377,11 @@ public static class Win32Native
         {
             // Any failure (missing DXGI, COM errors, etc.) is treated as "unavailable".
             return null;
+        }
+        finally
+        {
+            // Release the raw factory interface pointer.
+            Marshal.Release(factoryPtr);
         }
     }
 
@@ -551,60 +579,53 @@ public enum DxgiMemorySegmentGroup
     NonLocal = 1
 }
 
-[ComImport, Guid("aec22fb8-76f3-4639-9be0-28eb43a67a2e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IDXGIObject
-{
-    void SetPrivateData(ref Guid Name, uint DataSize, IntPtr pData);
-    void SetPrivateDataInterface(ref Guid Name, IntPtr pUnknown);
-    void GetPrivateData(ref Guid Name, out uint pDataSize, out IntPtr pData);
-    void GetParent(ref Guid riid, out IntPtr ppParent);
-}
-
-[ComImport, Guid("7b7166ec-21c7-44ae-b21a-c9ae321ae369"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IDXGIFactory : IDXGIObject
-{
-    int EnumAdapters(uint Adapter, out IntPtr ppAdapter);
-    int MakeWindowAssociation(nint hwnd, uint Flags);
-    int GetWindowAssociation(out nint pWindowHandle);
-    int CreateSwapChain(nint pDevice, IntPtr pDesc, out IntPtr ppSwapChain);
-    int CreateSoftwareAdapter(nint hModule, out IntPtr ppAdapter);
-}
+// Flat [ComImport] interfaces (no C# inheritance between them).
+// C# interface inheritance does not inherit base vtable slots in .NET COM
+// interop: each interface below redeclares every base slot in exact vtable
+// order (dxgi.idl / dxgi1_4.idl). The IUnknown slots (0-2) are implicit:
+// for a flat InterfaceIsIUnknown interface the CLR maps the i-th declared
+// method to vtable slot (i + 3).
 
 [ComImport, Guid("770aae78-f26f-4dba-a829-253c83d1b387"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IDXGIFactory1 : IDXGIFactory
+public interface IDXGIFactory1
 {
-    int EnumAdapters1(uint Adapter, out IntPtr ppAdapter);
+    // IDXGIFactory base / IDXGIObject slots (vtable 3-6).
+    [PreserveSig] int SetPrivateData(ref Guid Name, uint DataSize, IntPtr pData);
+    [PreserveSig] int SetPrivateDataInterface(ref Guid Name, IntPtr pUnknown);
+    [PreserveSig] int GetPrivateData(ref Guid Name, out uint pDataSize, out IntPtr pData);
+    [PreserveSig] int GetParent(ref Guid riid, out IntPtr ppParent);
+    // IDXGIFactory slots (vtable 7-11).
+    [PreserveSig] int EnumAdapters(uint Adapter, out IntPtr ppAdapter);
+    [PreserveSig] int MakeWindowAssociation(nint hwnd, uint Flags);
+    [PreserveSig] int GetWindowAssociation(out nint pWindowHandle);
+    [PreserveSig] int CreateSwapChain(nint pDevice, IntPtr pDesc, out IntPtr ppSwapChain);
+    [PreserveSig] int CreateSoftwareAdapter(nint hModule, out IntPtr ppAdapter);
+    // IDXGIFactory1 slots (vtable 12-13).
+    [PreserveSig] int EnumAdapters1(uint Adapter, out IntPtr ppAdapter);
     bool IsCurrent();
 }
 
-[ComImport, Guid("2411e7e1-12ac-4ccf-bd14-9798e8534dc0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IDXGIAdapter : IDXGIObject
-{
-    int EnumOutputs(uint Output, out IntPtr ppOutput);
-    int GetDesc(out IntPtr pDesc);
-    int CheckInterfaceSupport(ref Guid InterfaceName, out IntPtr pUMDVersion);
-}
-
-[ComImport, Guid("29038f61-3839-4626-91fd-086879011a05"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IDXGIAdapter1 : IDXGIAdapter
-{
-    int GetDesc1(out IntPtr pDesc);
-}
-
-[ComImport, Guid("0AA1AE0A-FA0E-4B84-8644-E05FF8E5ACB5"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IDXGIAdapter2 : IDXGIAdapter1
-{
-    int GetDesc2(out IntPtr pDesc);
-}
-
 [ComImport, Guid("645967A4-1392-4310-A798-8053CE3E93FD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-public interface IDXGIAdapter3 : IDXGIAdapter2
+public interface IDXGIAdapter3
 {
-    int RegisterHardwareContentProtectionTeardownStatusEvent(nint hEvent, out uint dwCookie);
+    // IDXGIFactory base / IDXGIObject slots (vtable 3-6).
+    [PreserveSig] int SetPrivateData(ref Guid Name, uint DataSize, IntPtr pData);
+    [PreserveSig] int SetPrivateDataInterface(ref Guid Name, IntPtr pUnknown);
+    [PreserveSig] int GetPrivateData(ref Guid Name, out uint pDataSize, out IntPtr pData);
+    [PreserveSig] int GetParent(ref Guid riid, out IntPtr ppParent);
+    // IDXGIAdapter slots (vtable 7-9).
+    [PreserveSig] int EnumOutputs(uint Output, out IntPtr ppOutput);
+    [PreserveSig] int GetDesc(out IntPtr pDesc);
+    [PreserveSig] int CheckInterfaceSupport(ref Guid InterfaceName, out IntPtr pUMDVersion);
+    // IDXGIAdapter1 / IDXGIAdapter2 slots (vtable 10-11).
+    [PreserveSig] int GetDesc1(out IntPtr pDesc);
+    [PreserveSig] int GetDesc2(out IntPtr pDesc);
+    // IDXGIAdapter3 slots (vtable 12-17).
+    [PreserveSig] int RegisterHardwareContentProtectionTeardownStatusEvent(nint hEvent, out uint dwCookie);
     void UnregisterHardwareContentProtectionTeardownStatus(uint dwCookie);
-    int QueryVideoMemoryInfo(uint NodeIndex, DxgiMemorySegmentGroup MemorySegmentGroup, out DxgiQueryVideoMemoryInfo pVideoMemoryInfo);
-    int SetVideoMemoryReservation(uint NodeIndex, DxgiMemorySegmentGroup MemorySegmentGroup, ulong Reservation);
-    int RegisterVideoMemoryBudgetChangeNotificationEvent(nint hEvent, out uint dwCookie);
+    [PreserveSig] int QueryVideoMemoryInfo(uint NodeIndex, DxgiMemorySegmentGroup MemorySegmentGroup, out DxgiQueryVideoMemoryInfo pVideoMemoryInfo);
+    [PreserveSig] int SetVideoMemoryReservation(uint NodeIndex, DxgiMemorySegmentGroup MemorySegmentGroup, ulong Reservation);
+    [PreserveSig] int RegisterVideoMemoryBudgetChangeNotificationEvent(nint hEvent, out uint dwCookie);
     void UnregisterVideoMemoryBudgetChangeNotification(uint dwCookie);
 }
 

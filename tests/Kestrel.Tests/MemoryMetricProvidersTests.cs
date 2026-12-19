@@ -1,7 +1,11 @@
 namespace Kestrel.Tests;
 
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Kestrel.Core.Models;
+using Kestrel.Interop;
 using Kestrel.Metrics;
+using Kestrel.ViewModels;
 using Xunit;
 
 public sealed class MemoryMetricProvidersTests
@@ -186,6 +190,70 @@ public sealed class MemoryMetricProvidersTests
 
         Assert.Equal(0.0, provider.GetCurrentValue());
         Assert.False(called);
+    }
+
+    // ---------- MEMORYSTATUSEX layout (64 bytes) ----------
+
+    [Fact]
+    public void MemoryStatusStruct_Size_Is64Bytes()
+    {
+        Assert.Equal(64, Marshal.SizeOf<Win32Native.MEMORYSTATUSEX>());
+    }
+
+    // ---------- DxgiQueryVideoMemoryInfo layout (32 bytes) ----------
+
+    [Fact]
+    public void DxgiQueryVideoMemoryInfo_Size_Is32Bytes()
+    {
+        Assert.Equal(32, Marshal.SizeOf<DxgiQueryVideoMemoryInfo>());
+    }
+
+    // ---------- Live memory status via GlobalMemoryStatusEx ----------
+
+    [Fact]
+    public void Win32Native_GetMemoryStatus_ReturnsValidStatus()
+    {
+        var status = Win32Native.GetMemoryStatus();
+        Assert.NotNull(status);
+        Assert.True(status!.Value.ullTotalPhys > 0);
+    }
+
+    // ---------- Live DXGI VRAM query: repeated calls must not crash ----------
+
+    [Fact]
+    public void Win32Native_GetLocalDedicatedVramUsedBytes_AvailableRepeatedly()
+    {
+        // The query must be safe to call repeatedly (the polling loop calls it
+        // at 250-1000 ms intervals). It returns null on headless/software-only
+        // systems, or a plausible non-zero byte count otherwise.
+        for (int i = 0; i < 10; i++)
+        {
+            var result = Win32Native.GetLocalDedicatedVramUsedBytes();
+            if (result.HasValue)
+            {
+                Assert.True(result.Value > 0);
+            }
+        }
+    }
+
+    // ---------- Unit consistency: providers and OverlayViewModel.GetMetricUnit ----------
+
+    [Fact]
+    public void MemoryMetricProviders_UnitIsGB_AndOverlayViewModelUnitMatches()
+    {
+        var ram = new SystemRamMetricProvider();
+        var vram = new GpuVramMetricProvider();
+
+        Assert.Equal("GB", ram.Unit);
+        Assert.Equal("GB", vram.Unit);
+
+        var method = typeof(OverlayViewModel).GetMethod("GetMetricUnit", BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(method);
+        foreach (string metricId in new[] { MetricIds.MemRam, MetricIds.MemVram })
+        {
+            var unit = (string?)method!.Invoke(null, new object[] { metricId });
+            Assert.Equal("GB", unit);
+        }
     }
 
     private static (ulong TotalPhys, ulong AvailPhys) Throw()

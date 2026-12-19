@@ -838,7 +838,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
         MetricIds.FpsFrametime => "ms",
         MetricIds.CpuLoad or MetricIds.GpuLoad => "%",
         MetricIds.CpuTemp or MetricIds.GpuTemp => "°C",
-        MetricIds.MemVram or MetricIds.MemRam => "MB",
+        MetricIds.MemVram or MetricIds.MemRam => "GB",
         _ => string.Empty
     };
 
