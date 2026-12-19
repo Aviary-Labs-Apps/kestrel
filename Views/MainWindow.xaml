@@ -109,6 +109,9 @@
 
                         <CheckBox Content="Start with Windows" IsChecked="{Binding IsStartupEnabled}" Margin="0,4,0,0" />
                         <CheckBox Content="Show Overlay" IsChecked="{Binding IsOverlayVisible}" Margin="0,6,0,0" />
+                        <CheckBox Content="Auto-Hide When Idle / Non-Game Apps" IsChecked="{Binding AutoHideWhenIdle}" Margin="0,6,0,0" />
+                        <TextBlock Text="Excluded Processes (comma-separated)" Margin="0,0,0,4" />
+                        <TextBox Text="{Binding ExcludedProcessesText, UpdateSourceTrigger=LostFocus}" />
                     </StackPanel>
                 </Expander>
 

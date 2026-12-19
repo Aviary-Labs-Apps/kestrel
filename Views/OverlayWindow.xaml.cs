@@ -106,6 +106,19 @@ public partial class OverlayWindow : Window
                     UpdatePosition();
                 }
                 break;
+
+            case nameof(OverlayViewModel.EffectiveOverlayVisible):
+                // Auto-hide: show/hide the overlay window according to the
+                // effective (manual override AND auto-hide logic) visibility.
+                if (_viewModel.EffectiveOverlayVisible)
+                {
+                    Show();
+                }
+                else
+                {
+                    Hide();
+                }
+                break;
         }
     }
 

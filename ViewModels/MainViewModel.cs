@@ -233,6 +233,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, IMetricProvider> _providerByMetricId = new();
     private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
+    private OverlayViewModel? _overlayViewModel;
 
     private static readonly ApplicationTheme[] CachedThemes = Enum.GetValues<ApplicationTheme>();
     private static readonly TargetMode[] CachedTargetModes = Enum.GetValues<TargetMode>();
@@ -299,10 +300,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OverlayWindow overlayWindow,
         StartupService startupService,
         IEnumerable<IMetricProvider> metricProviders,
-        IFrameTelemetrySource? frameTelemetrySource = null)
+        IFrameTelemetrySource? frameTelemetrySource = null,
+        OverlayViewModel? overlayViewModel = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _overlayWindow = overlayWindow ?? throw new ArgumentNullException(nameof(overlayWindow));
+        _overlayViewModel = overlayViewModel;
         _startupService = startupService ?? throw new ArgumentNullException(nameof(startupService));
         _metricProviders = metricProviders ?? throw new ArgumentNullException(nameof(metricProviders));
         _frameTelemetrySource = frameTelemetrySource;
@@ -445,6 +448,64 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _settingsService.UpdateProperties(s => s.IsOverlayVisible = value);
                 ApplyOverlayVisibility(value);
                 OnPropertyChanged();
+            }
+        }
+    }
+
+    /// <summary>Whether auto-hide when idle is enabled (mirrors AppSettings.AutoHideWhenIdle).</summary>
+    public bool AutoHideWhenIdle
+    {
+        get => _settingsService.Settings.AutoHideWhenIdle;
+        set
+        {
+            if (_settingsService.Settings.AutoHideWhenIdle != value)
+            {
+                _settingsService.UpdateProperties(s => s.AutoHideWhenIdle = value);
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    /// <summary>Excluded process entries (mirrors AppSettings.ExcludedProcesses).</summary>
+    public List<string> ExcludedProcesses
+    {
+        get => _settingsService.Settings.ExcludedProcesses ?? new List<string>();
+        set
+        {
+            if (_settingsService.Settings.ExcludedProcesses == value)
+            {
+                return;
+            }
+
+            _settingsService.UpdateProperties(s => s.ExcludedProcesses = value);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Comma-separated text representation of <see cref="ExcludedProcesses"/>.</summary>
+    public string ExcludedProcessesText
+    {
+        get => string.Join(", ", ExcludedProcesses);
+        set
+        {
+            List<string> parsed = [];
+            foreach (string entry in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                string name = entry.Trim();
+                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = name[..^4];
+                }
+
+                if (!string.IsNullOrEmpty(name) && !parsed.Contains(name))
+                {
+                    parsed.Add(name);
+                }
+            }
+
+            if (!ExcludedProcesses.SequenceEqual(parsed))
+            {
+                ExcludedProcesses = parsed;
             }
         }
     }
@@ -798,6 +859,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void ApplyOverlayVisibility(bool visible)
     {
+        // Route through the OverlayViewModel so the effective (auto-hide aware)
+        // visibility drives the OverlayWindow, keeping manual overrides sticky.
+        if (_overlayViewModel != null)
+        {
+            _overlayViewModel.IsOverlayVisible = visible;
+            return;
+        }
+
         if (visible)
             _overlayWindow.Show();
         else

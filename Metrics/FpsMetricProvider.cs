@@ -19,6 +19,18 @@ public interface IFrameTelemetrySource
     /// <summary>Gets a value indicating whether at least one metric consumer is enabled.</summary>
     bool HasActiveConsumer { get; }
 
+    /// <summary>
+    /// Gets a value indicating whether the current resolved target has recent
+    /// non-stale frames and is not excluded (used for auto-hide).
+    /// </summary>
+    bool HasActiveTargetFrames { get; }
+
+    /// <summary>
+    /// Gets the process name of the current resolved target, or null when
+    /// the target cannot be resolved.
+    /// </summary>
+    string? CurrentTargetProcessName { get; }
+
     /// <summary>Recomputes the cached snapshot for the current target process.</summary>
     void RefreshSnapshot();
 
@@ -92,6 +104,12 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
     /// Gets the display name for this metric.
     /// </summary>
     public string DisplayName => "FPS";
+
+    /// <summary>
+    /// Excluded process name entries used to gate <see cref="HasActiveTargetFrames"/>.
+    /// Matched case-insensitively with or without the ".exe" suffix.
+    /// </summary>
+    public IReadOnlyList<string>? ExcludedProcesses { get; set; }
 
     /// <summary>
     /// Gets the unit of measurement.
@@ -315,6 +333,90 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
                 return _activeConsumers.Count > 0;
             }
         }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the current resolved target has recent
+    /// non-stale frames and is not excluded. Used for auto-hide decisions.
+    /// </summary>
+    public bool HasActiveTargetFrames
+    {
+        get
+        {
+            lock (_lock)
+            {
+                int? targetPid = ResolveTargetPid();
+                if (targetPid is not int pid || pid <= 0)
+                {
+                    return false;
+                }
+
+                string? processName = ResolveTargetProcessName(pid);
+                if (processName is null || ProcessExclusions.IsExcluded(processName, ExcludedProcesses))
+                {
+                    return false;
+                }
+
+                lock (_countsLock)
+                {
+                    if (!_frameWindows.ContainsKey(pid) && !_dxgKrnlWindows.ContainsKey(pid))
+                    {
+                        return false;
+                    }
+
+                    FrameRateWindow? dxgiWindow = _frameWindows.TryGetValue(pid, out var dxgi) ? dxgi : null;
+                    FrameRateWindow? dxgKrnlWindow = _dxgKrnlWindows.TryGetValue(pid, out var dxgKrnl) ? dxgKrnl : null;
+                    FrameRateWindow? selected = SelectWindowForTarget(dxgiWindow, dxgKrnlWindow);
+                    if (selected is null)
+                    {
+                        return false;
+                    }
+
+                    // ComputeSnapshot returns null when frames are stale or
+                    // fewer than two valid frames exist.
+                    return selected.ComputeSnapshot(Stopwatch.GetTimestamp()) is not null;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the process name of the current resolved target, or null.
+    /// </summary>
+    public string? CurrentTargetProcessName
+    {
+        get
+        {
+            lock (_lock)
+            {
+                int? targetPid = ResolveTargetPid();
+                if (targetPid is not int pid || pid <= 0)
+                {
+                    return null;
+                }
+
+                if (!string.IsNullOrEmpty(_manualTargetProcessName))
+                {
+                    return _manualTargetProcessName;
+                }
+
+                return TryGetProcessName(pid);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resolves the process name for a target PID: the manual target name
+    /// when set, otherwise the live process name for the PID.
+    /// </summary>
+    private string? ResolveTargetProcessName(int pid)
+    {
+        if (!string.IsNullOrEmpty(_manualTargetProcessName))
+        {
+            return _manualTargetProcessName;
+        }
+
+        return TryGetProcessName(pid);
     }
 
     /// <summary>

@@ -19,6 +19,8 @@ public sealed class FrameDerivedMetricProvidersTests
         public FrameTelemetrySnapshot? CurrentSnapshot => Snapshot;
 
         public bool HasActiveConsumer => _enabledConsumers.Count > 0;
+        public bool HasActiveTargetFrames => false;
+        public string? CurrentTargetProcessName => null;
 
         public void RefreshSnapshot() { }
 

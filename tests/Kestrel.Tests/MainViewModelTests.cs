@@ -72,6 +72,8 @@ public sealed class MainViewModelTests
         public FrameTelemetrySnapshot? CurrentSnapshot { get; set; }
 
         public bool HasActiveConsumer => false;
+        public bool HasActiveTargetFrames => false;
+        public string? CurrentTargetProcessName => null;
 
         public void RefreshSnapshot() { }
 

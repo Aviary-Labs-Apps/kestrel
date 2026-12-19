@@ -35,6 +35,8 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
     private string _backgroundColor = "#000000";
     private int _backgroundOpacity = 65;
     private bool _isPositionUnlocked;
+    private bool _isOverlayVisible;
+    private bool _autoHideWhenIdle;
     private bool _showFpsLabel = true;
     private bool _isOledBurnInProtectionEnabled;
     private int _pixelShiftDistance = 3;
@@ -230,9 +232,55 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isPositionUnlocked, value))
             {
                 UpdateSettings(s => s.IsPositionUnlocked = value);
+                OnPropertyChanged(nameof(EffectiveOverlayVisible));
             }
         }
     }
+
+    /// <summary>
+    /// Whether auto-hide when idle is enabled (mirrors AppSettings.AutoHideWhenIdle).
+    /// </summary>
+    public bool AutoHideWhenIdle
+    {
+        get => _autoHideWhenIdle;
+        set
+        {
+            if (SetProperty(ref _autoHideWhenIdle, value))
+            {
+                UpdateSettings(s => s.AutoHideWhenIdle = value);
+                OnPropertyChanged(nameof(EffectiveOverlayVisible));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Manual overlay visibility override (mirrors AppSettings.IsOverlayVisible).
+    /// When false, the overlay stays hidden even if frames are active.
+    /// </summary>
+    public bool IsOverlayVisible
+    {
+        get => _isOverlayVisible;
+        set
+        {
+            if (SetProperty(ref _isOverlayVisible, value))
+            {
+                UpdateSettings(s => s.IsOverlayVisible = value);
+                OnPropertyChanged(nameof(EffectiveOverlayVisible));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the current resolved target has recent non-stale frames and
+    /// is not excluded. Read live from the frame telemetry source.
+    /// </summary>
+    public bool HasActiveTargetFrames => _frameTelemetrySource?.HasActiveTargetFrames ?? false;
+
+    /// <summary>
+    /// Effective overlay visibility: the manual override AND
+    /// (!AutoHideWhenIdle OR HasActiveTargetFrames OR IsPositionUnlocked).
+    /// </summary>
+    public bool EffectiveOverlayVisible => IsOverlayVisible && (!AutoHideWhenIdle || HasActiveTargetFrames || IsPositionUnlocked);
 
     public double PixelShiftOffsetX
     {
@@ -401,6 +449,8 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             SetProperty(ref _backgroundColor, settings.BackgroundColor, nameof(BackgroundColor));
             SetProperty(ref _backgroundOpacity, Math.Clamp(settings.BackgroundOpacity, 0, 100), nameof(BackgroundOpacity));
             SetProperty(ref _isPositionUnlocked, settings.IsPositionUnlocked, nameof(IsPositionUnlocked));
+            _isOverlayVisible = settings.IsOverlayVisible;
+            _autoHideWhenIdle = settings.AutoHideWhenIdle;
             if (SetProperty(ref _showFpsLabel, settings.ShowFpsLabel, nameof(ShowFpsLabel)))
             {
                 OnPropertyChanged(nameof(LabelVisibility));
@@ -413,6 +463,7 @@ public partial class OverlayViewModel : ObservableObject, IDisposable
             _isOledBurnInProtectionEnabled = settings.IsOledBurnInProtectionEnabled;
             _pixelShiftDistance = Math.Clamp(settings.PixelShiftDistance, 1, 15);
             _pixelShiftIntervalMinutes = Math.Clamp(settings.PixelShiftIntervalMinutes, 1, 30);
+            OnPropertyChanged(nameof(EffectiveOverlayVisible));
         }
         finally
         {

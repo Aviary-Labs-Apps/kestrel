@@ -43,7 +43,11 @@ public partial class App : Application
         services.AddSingleton<TelemetryEngine>();
 
         // Single FpsMetricProvider instance; forward the source and metric contracts to it.
-        services.AddSingleton<FpsMetricProvider>();
+        services.AddSingleton<FpsMetricProvider>(sp => new FpsMetricProvider
+        {
+            // Exclusions gate HasActiveTargetFrames (auto-hide support).
+            ExcludedProcesses = sp.GetRequiredService<SettingsService>().Settings.ExcludedProcesses
+        });
         services.AddSingleton<IFrameTelemetrySource>(sp => sp.GetRequiredService<FpsMetricProvider>());
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<FpsMetricProvider>());
 
@@ -134,10 +138,18 @@ public partial class App : Application
         _hotkeyService.HotkeyPressed += OnHotkeyPressed;
         _hotkeyService.Register();
 
-        // Show overlay if enabled in settings
+        // Show overlay if enabled in settings (manual override)
         if (_settingsService.Settings.IsOverlayVisible)
         {
             _overlayWindow.Show();
+        }
+
+        // Reconcile with the effective (auto-hide aware) visibility: when
+        // AutoHideWhenIdle is on and no target frames are active yet, hide.
+        var overlayViewModel = _serviceProvider.GetRequiredService<OverlayViewModel>();
+        if (!overlayViewModel.EffectiveOverlayVisible)
+        {
+            _overlayWindow.Hide();
         }
 
         InitializeTrayIcon();

@@ -68,6 +68,19 @@ public class AppSettings
     public bool IsPositionUnlocked { get; set; } = false;
 
     /// <summary>
+    /// Whether the overlay auto-hides when idle: hidden on the desktop or in
+    /// non-game (excluded) applications unless frames are active or the
+    /// position is unlocked.
+    /// </summary>
+    public bool AutoHideWhenIdle { get; set; } = false;
+
+    /// <summary>
+    /// Process name entries (without or with the .exe suffix) that are
+    /// excluded from auto-hide targeting; matched case-insensitively.
+    /// </summary>
+    public List<string> ExcludedProcesses { get; set; } = CreateDefaultExcludedProcesses();
+
+    /// <summary>
     /// Close window action: Minimize to tray or Exit.
     /// </summary>
     public CloseWindowAction CloseWindowAction { get; set; } = CloseWindowAction.MinimizeToTray;
@@ -228,6 +241,8 @@ public class AppSettings
         ManualTargetProcessName = null;
         IsOverlayVisible = true;
         IsPositionUnlocked = false;
+        AutoHideWhenIdle = false;
+        ExcludedProcesses = CreateDefaultExcludedProcesses();
         CloseWindowAction = CloseWindowAction.MinimizeToTray;
         ShowFpsLabel = true;
         Padding = 8;
@@ -295,6 +310,18 @@ public class AppSettings
     /// Factory method to create settings with default values.
     /// </summary>
     public static AppSettings CreateDefault() => new AppSettings();
+
+    /// <summary>
+    /// Default excluded process entries (explorer, kestrel, chrome, msedge, firefox).
+    /// </summary>
+    public static List<string> CreateDefaultExcludedProcesses() =>
+    [
+        "explorer",
+        "kestrel",
+        "chrome",
+        "msedge",
+        "firefox"
+    ];
 }
 
 /// <summary>
