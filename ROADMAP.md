@@ -17,7 +17,20 @@ flowchart LR
     P3 --> P4["Phase 4: CPU, GPU & Memory Providers"]
     P4 --> P5["Phase 5: Auto-Hide & Benchmarking"]
     P5 --> P6["Phase 6: Display Resilience & Presets"]
+    P6 --> P7["Phase 7: Tabbed UI, Layout & Bug Reporting"]
 ```
+
+### Phase Status
+
+| Phase | Scope | Status |
+| :--- | :--- | :--- |
+| **Phase 1** | Test Foundation, Settings Schema & Polling Core | Implemented — Undergoing Testing |
+| **Phase 2** | Expanded FPS & Frame Telemetry | Implemented — Undergoing Testing |
+| **Phase 3** | Modular Overlay & Sectioned Fluent Customization UI | Implemented — Undergoing Testing |
+| **Phase 4** | Hardware Metric Providers (CPU, GPU, VRAM + System RAM) | Implemented — Undergoing Testing |
+| **Phase 5** | Smart Overlay Ergonomics & Benchmarking | Implemented — Undergoing Testing |
+| **Phase 6** | Display Resilience & Presets | Implemented — Undergoing Testing |
+| **Phase 7** | UI Refactor, Overlay Layout & In-App Bug Reporting | Planned |
 
 ### Three-Level Appearance & Threshold Cascade
 Settings resolve uniformly through one pure helper (`MetricStyleResolver`) with no per-metric `if/else` sprawl:
@@ -47,7 +60,7 @@ When handing a task from this plan to **Claude Code** running **Flint 1.1** loca
 
 ---
 
-## Phase 1 — Test Foundation, Settings Schema & Polling Core
+## Phase 1 — Test Foundation, Settings Schema & Polling Core _(Implemented — Undergoing Testing)_
 
 Establish automated tests and the extensible settings/telemetry contracts first so later UI and metric tasks never break existing persistence or polling.
 
@@ -96,7 +109,7 @@ Establish automated tests and the extensible settings/telemetry contracts first 
 
 ---
 
-## Phase 2 — Expanded FPS & Frame Telemetry (First Feature Focus)
+## Phase 2 — Expanded FPS & Frame Telemetry _(Implemented — Undergoing Testing)_
 
 Build on [FrameRateWindow](Metrics/FrameRateWindow.cs) and [FpsMetricProvider](Metrics/FpsMetricProvider.cs) without adding duplicate ETW sessions.
 
@@ -140,7 +153,7 @@ Build on [FrameRateWindow](Metrics/FrameRateWindow.cs) and [FpsMetricProvider](M
 
 ---
 
-## Phase 3 — Modular Overlay & Sectioned Fluent Customization UI
+## Phase 3 — Modular Overlay & Sectioned Fluent Customization UI _(Implemented — Undergoing Testing)_
 
 Upgrade `OverlayWindow` and `MainWindow` cleanly **before** plugging in CPU/GPU/Memory providers so adding new metrics later requires minimal UI wiring.
 
@@ -189,7 +202,7 @@ Upgrade `OverlayWindow` and `MainWindow` cleanly **before** plugging in CPU/GPU/
 
 ---
 
-## Phase 4 — Hardware Metric Providers (CPU, GPU, VRAM + System RAM)
+## Phase 4 — Hardware Metric Providers (CPU, GPU, VRAM + System RAM) _(Implemented — Undergoing Testing)_
 
 Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetricProvider.cs) with zero kernel driver dependencies by default so anti-cheat compatibility remains intact.
 
@@ -235,7 +248,7 @@ Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetri
 
 ---
 
-## Phase 5 — Smart Overlay Ergonomics & Benchmarking
+## Phase 5 — Smart Overlay Ergonomics & Benchmarking _(Implemented — Undergoing Testing)_
 
 ### Task P5.1 — Game Auto-Hide & Exclusion List
 - **Prompt:** [prompts/P5.1-auto-hide-and-exclusions.md](prompts/P5.1-auto-hide-and-exclusions.md)
@@ -255,7 +268,7 @@ Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetri
 
 ---
 
-## Phase 6 — Display Resilience & Presets
+## Phase 6 — Display Resilience & Presets _(Implemented — Undergoing Testing)_
 
 ### Task P6.1 — Display Hotplug & DPI Change Handling
 - **Prompt:** [prompts/P6.1-display-hotplug-and-dpi.md](prompts/P6.1-display-hotplug-and-dpi.md)
@@ -270,3 +283,37 @@ Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetri
 - **Files:** [Services/SettingsService.cs](Services/SettingsService.cs), [ViewModels/MainViewModel.cs](ViewModels/MainViewModel.cs), [Views/MainWindow.xaml](Views/MainWindow.xaml), `[NEW] tests/Kestrel.Tests/PresetTests.cs`.
 - **Scope:** Implement preset application (preserving monitor, target mode, and hotkey preferences while updating layout/sections/styles cleanly) and safe JSON export/import with schema validation and migration fallback.
 - **Verify:** Unit tests verify preset application preserves monitor/hotkey preferences and import/export round-trips cleanly.
+
+---
+
+## Phase 7 — UI Refactor, Overlay Layout & In-App Bug Reporting _(Planned)_
+
+Improve settings usability, confirm/expand overlay stacking options, and add direct GitHub issue submission from inside Kestrel.
+
+### Task P7.1 — In-App Bug Reporting & Feature Suggestions (Octokit)
+- **Goal:** Add clickable text or an icon in the settings window that opens a modal allowing users to report a bug or suggest a feature and automatically create a GitHub Issue in this repository via `Octokit`.
+- **Files:** [Kestrel.csproj](Kestrel.csproj) (add `Octokit`), `[NEW] Services/GitHubIssueService.cs`, `[NEW] ViewModels/FeedbackDialogViewModel.cs`, `[NEW] Views/FeedbackDialog.xaml(.cs)`, [Views/MainWindow.xaml](Views/MainWindow.xaml), `[NEW] tests/Kestrel.Tests/FeedbackDialogTests.cs`.
+- **Scope:**
+  - Add a subtle feedback icon/link in `MainWindow.xaml` (e.g., title bar or footer) that opens a Fluent modal dialog matching the active Light/Dark/System theme (`{DynamicResource ...}`).
+  - Provide fields for issue type (**Bug Report** vs. **Feature Suggestion**), title, description, optional repro steps, and opt-in environment metadata (app version, Windows build, enabled metrics — no sensitive user data).
+  - Submit issues to the repository via `Octokit` behind an injectable interface for testing, applying appropriate labels (e.g., `bug` / `enhancement`) and showing success (with a link to the created issue) or clear error feedback.
+  - **Security note:** Never embed a raw GitHub Personal Access Token in the distributed binary. Decide on the submission auth model before implementation (e.g., GitHub OAuth Device Flow via Octokit, a lightweight relay holding a scoped GitHub App token, or a fallback to opening a pre-filled GitHub issue URL when unauthenticated).
+- **Verify:** Unit tests with a fake submission service covering input validation, label mapping, success/failure states, and metadata opt-in; `dotnet build` and `dotnet test`.
+
+### Task P7.2 — Customizable Overlay Layout (Horizontal / Vertical Stacking)
+- **Goal:** Let users choose between horizontal alignment and vertical stacking as more metrics are enabled.
+- **Current status note:** Global `OverlayLayoutOrientation` (`Horizontal` / `Vertical`) is already implemented from `P3.2` (in `AppSettings`, `OverlayViewModel`, `OverlayWindow.xaml`, and `MainWindow.xaml` under **Master Appearance**).
+- **Scope:**
+  - Verify the existing `Horizontal` / `Vertical` toggle during Phase 1–6 testing across all six anchors, multi-metric combinations, and the frametime sparkline.
+  - Surface the orientation control prominently in the refactored tabbed UI (`P7.3`) so it is immediately discoverable.
+  - Optionally extend beyond a single global setting (e.g., per-section stacking such as rows stacked vertically, or wrapped/grid layouts) if testing shows the global toggle isn't flexible enough.
+- **Verify:** Existing `OverlayWindowTests` pass, plus manual visual verification across anchors and metric counts.
+
+### Task P7.3 — Tabbed Settings UI Refactor
+- **Goal:** Replace the cluttered, scroll-heavy stack of collapsible `Expander` sections in `MainWindow.xaml` with a clean tabbed layout.
+- **Files:** [Views/MainWindow.xaml](Views/MainWindow.xaml), [ViewModels/MainViewModel.cs](Views/MainViewModel.cs), [tests/Kestrel.Tests/MainViewModelTests.cs](tests/Kestrel.Tests/MainViewModelTests.cs).
+- **Scope:**
+  - Reorganize settings into clear tabs (e.g., **General**, **Appearance**, **Metrics** with sub-tabs or compact cards for `FPS` / `CPU` / `GPU` / `Memory`, **Presets & Data**, and **Hotkeys & OLED**).
+  - Eliminate excessive vertical scrolling and nested expanders while keeping existing MVVM bindings, validation, and the `P7.1` feedback trigger cleanly accessible.
+  - Use `{DynamicResource ...}` brushes throughout and keep `OverlayWindow` isolated from `MainWindow` theme switches.
+- **Verify:** `dotnet build` cleanly and headless STA tests confirming all tabs render, bindings remain intact, and Light/Dark themes apply consistently.
