@@ -143,3 +143,39 @@ public sealed class GpuLoadMetricProviderTests
         provider.Stop();
     }
 }
+
+/// <summary>
+/// KES-3 tests for the live (non-injected) GpuLoadMetricProvider lifecycle:
+/// enabling the provider opens the PDH query via Start, and sampling
+/// must not throw when PDH/GPU data is unavailable.
+/// </summary>
+public sealed class GpuLoadMetricProviderLiveTests
+{
+    [Fact]
+    public void LiveProvider_StartStop_DoNotThrow()
+    {
+        var provider = new GpuLoadMetricProvider();
+        provider.Start();
+        provider.Stop();
+    }
+
+    [Fact]
+    public void LiveProvider_IsEnabledTrue_ThenSampling_DoesNotThrow()
+    {
+        var provider = new GpuLoadMetricProvider();
+        provider.IsEnabled = true;
+        double value = provider.GetCurrentValue();
+        Assert.InRange(value, 0.0, 100.0);
+    }
+
+    [Fact]
+    public void LiveProvider_IsEnabledToggle_RestartDoesNotThrow()
+    {
+        var provider = new GpuLoadMetricProvider();
+        provider.IsEnabled = true;
+        provider.IsEnabled = false;
+        provider.IsEnabled = true;
+        provider.GetCurrentValue();
+        provider.Stop();
+    }
+}

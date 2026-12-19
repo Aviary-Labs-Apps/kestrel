@@ -160,3 +160,39 @@ public sealed class GpuTempMetricProviderTests
         public void Shutdown() => ShutdownCount++;
     }
 }
+
+/// <summary>
+/// KES-3 tests: the provider must pass the backend's degree value
+/// through unchanged (no milli-degree scaling).
+/// </summary>
+public sealed class GpuTempMetricProviderValueTests
+{
+    private sealed class StubGpuTemperatureBackend : IGpuTemperatureBackend
+    {
+        private readonly Queue<double?> _temperatures;
+
+        public StubGpuTemperatureBackend(params double?[] temperatures)
+        {
+            _temperatures = new Queue<double?>(temperatures);
+        }
+
+        public bool IsSupported => true;
+
+        public double? GetTemperature()
+        {
+            return _temperatures.Count > 0 ? _temperatures.Dequeue() : null;
+        }
+
+        public void Shutdown() { }
+    }
+
+    [Fact]
+    public void SupportedBackend_UsesTemperatureVerbatim_NotDividedBy1000()
+    {
+        var fake = new StubGpuTemperatureBackend(50.0);
+        var provider = new GpuTempMetricProvider(fake);
+        provider.IsEnabled = true;
+
+        Assert.Equal(50.0, provider.GetCurrentValue(), 5);
+    }
+}

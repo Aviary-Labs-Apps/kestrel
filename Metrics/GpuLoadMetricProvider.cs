@@ -46,7 +46,25 @@ public sealed class GpuLoadMetricProvider : IMetricProvider, IDisposable
     public bool IsEnabled
     {
         get => _isEnabled;
-        set => _isEnabled = value;
+        set
+        {
+            if (_isEnabled == value)
+            {
+                return;
+            }
+
+            _isEnabled = value;
+            // Live mode: opening/closing the PDH query follows the
+            // enable transition so handles do not leak while disabled.
+            if (value)
+            {
+                Start();
+            }
+            else
+            {
+                Stop();
+            }
+        }
     }
 
     /// <summary>
@@ -131,8 +149,21 @@ public sealed class GpuLoadMetricProvider : IMetricProvider, IDisposable
                 }
                 else
                 {
-                    // Query was never opened (Start not called): no data yet.
-                    values = null;
+                    // Query was never opened (Start not called): open
+                    // on demand, then collect if the query is available.
+                    if (!_isQueryOpen)
+                    {
+                        Start();
+                    }
+
+                    if (_queryHandle.HasValue && _counterHandle.HasValue)
+                    {
+                        values = Win32Native.CollectGpuEngineUtilizations(_queryHandle.Value, _counterHandle.Value);
+                    }
+                    else
+                    {
+                        values = null;
+                    }
                 }
             }
             catch
