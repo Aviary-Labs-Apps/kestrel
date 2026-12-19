@@ -31,6 +31,7 @@ public partial class SectionSettingsItemViewModel : ObservableObject
     private readonly MetricSectionId _sectionId;
     private readonly SectionAppearanceSettings _sectionSettings;
     private readonly AppSettings _settings;
+    private readonly SettingsService? _settingsService;
     private readonly ObservableCollection<MetricSettingsItemViewModel> _metrics = new();
     private readonly Action<string, bool>? _onMetricEnabledChanged;
 
@@ -38,12 +39,14 @@ public partial class SectionSettingsItemViewModel : ObservableObject
         MetricSectionId sectionId,
         SectionAppearanceSettings sectionSettings,
         AppSettings settings,
-        Action<string, bool>? onMetricEnabledChanged = null)
+        Action<string, bool>? onMetricEnabledChanged = null,
+        SettingsService? settingsService = null)
     {
         _sectionId = sectionId;
         _sectionSettings = sectionSettings ?? throw new ArgumentNullException(nameof(sectionSettings));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _onMetricEnabledChanged = onMetricEnabledChanged;
+        _settingsService = settingsService;
 
         var sectionStyle = _sectionSettings.Style ?? throw new ArgumentNullException(nameof(_sectionSettings.Style));
         SectionStyleEditor = new StyleEditorViewModel(sectionStyle, style => _sectionSettings.Style = style);
@@ -67,6 +70,28 @@ public partial class SectionSettingsItemViewModel : ObservableObject
         MetricSectionId.Memory => "Memory (VRAM + RAM)",
         _ => _sectionId.ToString()
     };
+
+    /// <summary>Gets a value indicating whether this section is the CPU section (CPU-specific controls are shown only for the CPU section).</summary>
+    public bool IsCpuSection => _sectionId == MetricSectionId.Cpu;
+
+    /// <summary>Gets or sets whether the opt-in CPU temperature sensor is enabled.</summary>
+    public bool EnableCpuTemperatureSensor
+    {
+        get => _settings.EnableCpuTemperatureSensor;
+        set
+        {
+            if (_settings.EnableCpuTemperatureSensor == value)
+            {
+                return;
+            }
+
+            _settings.EnableCpuTemperatureSensor = value;
+            _settingsService?.UpdateProperties(s => s.EnableCpuTemperatureSensor = value);
+        }
+    }
+
+    /// <summary>Visibility for the CPU temperature opt-in controls; visible only in the CPU section.</summary>
+    public Visibility CpuTempControlsVisibility => IsCpuSection ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Whether the section overrides its child metrics (mirrors OverrideChildMetrics).</summary>
     public bool ControlSectionTogether
@@ -586,6 +611,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Whether the opt-in CPU temperature sensor is enabled.</summary>
+    public bool EnableCpuTemperatureSensor
+    {
+        get => _settingsService.Settings.EnableCpuTemperatureSensor;
+        set
+        {
+            if (_settingsService.Settings.EnableCpuTemperatureSensor != value)
+            {
+                _settingsService.UpdateProperties(s => s.EnableCpuTemperatureSensor = value);
+                OnPropertyChanged();
+            }
+        }
+    }
+
     public bool IsDynamicFontColor
     {
         get => _settingsService.Settings.FontColorMode == FontColorMode.Dynamic;
@@ -823,7 +862,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 settings.Sections[sectionId] = sectionSettings;
             }
 
-            sections.Add(new SectionSettingsItemViewModel(sectionId, sectionSettings, settings, SyncMetricProvider));
+            sections.Add(new SectionSettingsItemViewModel(sectionId, sectionSettings, settings, SyncMetricProvider, _settingsService));
         }
 
         _sections = sections;

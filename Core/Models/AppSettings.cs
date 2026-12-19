@@ -159,6 +159,12 @@ public class AppSettings
     public bool ShowFrametimeSparkline { get; set; } = false;
 
     /// <summary>
+    /// Whether the opt-in CPU temperature sensor (cpu.temp) is enabled.
+    /// Disabled by default; OS thermal zones are unavailable on some motherboards.
+    /// </summary>
+    public bool EnableCpuTemperatureSensor { get; set; } = false;
+
+    /// <summary>
     /// Hotkey modifier keys (Ctrl, Shift, Alt, Win).
     /// </summary>
     public HotkeyModifier HotkeyModifiers { get; set; } = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
@@ -243,6 +249,7 @@ public class AppSettings
         PollingIntervalMs = DefaultPollingIntervalMs;
         LayoutOrientation = OverlayLayoutOrientation.Horizontal;
         ShowFrametimeSparkline = false;
+        EnableCpuTemperatureSensor = false;
     }
 
     /// <summary>

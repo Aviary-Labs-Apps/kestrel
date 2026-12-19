@@ -70,6 +70,9 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    <!-- CPU temperature opt-in controls (visible only in the CPU section) -->
+                                    <CheckBox Content="Enable CPU Temperature Sensor (Experimental)" IsChecked="{Binding EnableCpuTemperatureSensor}" Visibility="{Binding CpuTempControlsVisibility}" Margin="0,0,0,6" />
+                                    <ui:InfoBar Severity="Warning" IsOpen="True" Message="OS thermal zones are unavailable on some motherboards. Third-party kernel CPU sensor drivers can be flagged or blocked by kernel anti-cheats." Visibility="{Binding CpuTempControlsVisibility}" />
                                 </StackPanel>
                             </Expander>
                         </DataTemplate>

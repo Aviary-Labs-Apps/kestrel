@@ -77,6 +77,11 @@ public partial class App : Application
         services.AddSingleton<GpuTempMetricProvider>();
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<GpuTempMetricProvider>());
 
+        // CPU temperature metric provider (cpu.temp), opt-in via AppSettings.EnableCpuTemperatureSensor.
+        services.AddSingleton<CpuTempMetricProvider>(sp => new CpuTempMetricProvider(
+            sp.GetRequiredService<SettingsService>().Settings));
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<CpuTempMetricProvider>());
+
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();
         services.AddSingleton<MainViewModel>();
