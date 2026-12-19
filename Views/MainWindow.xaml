@@ -29,7 +29,7 @@
             <StackPanel>
 
                 <!-- Master Appearance -->
-                <Expander Header="Master Appearance" IsExpanded="True" Margin="0,0,0,10">
+                <Expander Header="Master Appearance" IsExpanded="False" Margin="0,0,0,10">
                     <StackPanel Margin="4">
                         <CheckBox Content="Control All Sections Together" IsChecked="{Binding ControlAllSectionsTogether}" Margin="0,0,0,6" />
                         <controls:StyleAppearanceEditor DataContext="{Binding MasterStyleEditor}" />
@@ -44,23 +44,9 @@
                         <TextBlock Text="Font Weight" Margin="0,0,0,4" />
                         <ComboBox ItemsSource="{Binding FontWeights}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedFontWeight}" />
 
-                        <Button Content="Reset Session Max" Command="{Binding ResetSessionMaxCommand}" Margin="0,0,0,10" HorizontalAlignment="Left" />
+                        <Button Content="Reset Session Max" Command="{Binding ResetSessionMaxCommand}" Margin="0,10,0,10" HorizontalAlignment="Left" />
                         <TextBlock Text="Polling Rate" Margin="0,0,0,4" />
                         <ComboBox ItemsSource="{Binding PollingIntervals}" SelectedItem="{Binding PollingIntervalMs}" />
-                    </StackPanel>
-                </Expander>
-
-                <!-- Presets & Import/Export -->
-                <Expander Header="Presets &amp; Import/Export" IsExpanded="True" Margin="0,0,0,10">
-                    <StackPanel Margin="4">
-                        <TextBlock Text="Preset" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding PresetValues}" SelectedItem="{Binding SelectedPreset}" Margin="0,0,0,6" />
-                        <Button Content="Apply Preset" Command="{Binding ApplySelectedPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Steam Minimal" Command="{Binding ApplySteamMinimalPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Esports FPS + Lows" Command="{Binding ApplyEsportsFpsLowsPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Full Hardware HUD" Command="{Binding ApplyFullHardwareHudPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Export JSON" Command="{Binding ExportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Import JSON" Command="{Binding ImportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Expander>
 
@@ -178,6 +164,20 @@
                         <ComboBox Width="200" HorizontalAlignment="Left" ItemsSource="{Binding CloseWindowActions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,14" />
 
                         <Button Content="Reset All Settings" Command="{Binding ResetToDefaultsCommand}" HorizontalAlignment="Left" />
+                    </StackPanel>
+                </Expander>
+
+                <!-- Presets & Import/Export -->
+                <Expander Header="Presets &amp; Import/Export" IsExpanded="False" Margin="0,0,0,10">
+                    <StackPanel Margin="4">
+                        <TextBlock Text="Preset" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding PresetValues}" SelectedItem="{Binding SelectedPreset}" Margin="0,0,0,6" />
+                        <Button Content="Apply Preset" Command="{Binding ApplySelectedPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Steam Minimal" Command="{Binding ApplySteamMinimalPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Esports FPS + Lows" Command="{Binding ApplyEsportsFpsLowsPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Full Hardware HUD" Command="{Binding ApplyFullHardwareHudPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Export JSON" Command="{Binding ExportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+                        <Button Content="Import JSON" Command="{Binding ImportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Expander>
 
