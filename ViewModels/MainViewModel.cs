@@ -90,7 +90,7 @@ public partial class SectionSettingsItemViewModel : ObservableObject
         {
             if (_sectionSettings.Metrics != null && _sectionSettings.Metrics.TryGetValue(metricId, out var config))
             {
-                _metrics.Add(new MetricSettingsItemViewModel(metricId, config, _sectionSettings, _settings, onMetricEnabledChanged));
+                _metrics.Add(new MetricSettingsItemViewModel(metricId, config, _sectionSettings, _settings, onMetricEnabledChanged, _settingsService));
             }
         }
     }
@@ -174,19 +174,22 @@ public partial class MetricSettingsItemViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly MetricAppearanceConfig _config;
     private readonly Action<string, bool>? _onMetricEnabledChanged;
+    private readonly SettingsService? _settingsService;
 
     public MetricSettingsItemViewModel(
         string metricId,
         MetricAppearanceConfig config,
         SectionAppearanceSettings sectionSettings,
         AppSettings settings,
-        Action<string, bool>? onMetricEnabledChanged = null)
+        Action<string, bool>? onMetricEnabledChanged = null,
+        SettingsService? settingsService = null)
     {
         _metricId = metricId ?? throw new ArgumentNullException(nameof(metricId));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _sectionSettings = sectionSettings ?? throw new ArgumentNullException(nameof(sectionSettings));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _onMetricEnabledChanged = onMetricEnabledChanged;
+        _settingsService = settingsService;
 
         var metricStyle = _config.Style ?? throw new ArgumentNullException(nameof(_config.Style));
         StyleEditor = new StyleEditorViewModel(metricStyle, style => _config.Style = style);
@@ -240,6 +243,28 @@ public partial class MetricSettingsItemViewModel : ObservableObject
 
             _config.ShowLabel = value;
             OnPropertyChanged(nameof(ShowLabel));
+
+            // Persist the change so the overlay (which rebuilds from settings)
+            // picks up the new label visibility.
+            if (_settingsService is not null)
+            {
+                _settingsService.UpdateProperties(s =>
+                {
+                    if (s.Sections == null)
+                    {
+                        return;
+                    }
+
+                    foreach (var section in s.Sections.Values)
+                    {
+                        if (section?.Metrics != null && section.Metrics.TryGetValue(_metricId, out var config))
+                        {
+                            config.ShowLabel = value;
+                            break;
+                        }
+                    }
+                });
+            }
         }
     }
 

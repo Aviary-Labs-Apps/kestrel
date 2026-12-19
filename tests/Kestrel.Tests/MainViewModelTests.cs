@@ -289,4 +289,28 @@ public sealed class MainViewModelTests
             }
         });
     }
+
+    [Fact]
+    public void MetricSettingsItemViewModel_ShowLabelToggle_PersistsToSettings()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            var section = GetSection(h.ViewModel, MetricSectionId.Fps);
+            var max = GetMetric(section, MetricIds.FpsMax);
+
+            // Default: every metric config shows its label.
+            Assert.True(max.ShowLabel);
+
+            // Toggle off: the setting is persisted.
+            max.ShowLabel = false;
+            Assert.False(max.ShowLabel);
+            Assert.False(new SettingsService(h.SettingsPath).Settings.Sections[MetricSectionId.Fps].Metrics[MetricIds.FpsMax].ShowLabel);
+
+            // Toggle on again.
+            max.ShowLabel = true;
+            Assert.True(max.ShowLabel);
+            Assert.True(new SettingsService(h.SettingsPath).Settings.Sections[MetricSectionId.Fps].Metrics[MetricIds.FpsMax].ShowLabel);
+        });
+    }
 }

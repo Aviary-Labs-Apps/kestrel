@@ -306,4 +306,23 @@ public sealed class OverlayViewModelTests
             Assert.True(fpsEnabled.ShowSparkline);
         });
     }
+
+    [Fact]
+    public void DefaultMetricConfigs_HaveShowLabelTrue()
+    {
+        RunOnSta(() =>
+        {
+            var h = BuildHarness();
+            var settings = h.SettingsService.Settings;
+            // Every default metric config (fps.avg, fps.max, fps.low1, fps.low01,
+            // fps.frametime, and the hardware metrics) shows its label.
+            foreach (var section in settings.Sections.Values)
+            {
+                foreach (var config in section.Metrics.Values)
+                {
+                    Assert.True(config.ShowLabel);
+                }
+            }
+        });
+    }
 }

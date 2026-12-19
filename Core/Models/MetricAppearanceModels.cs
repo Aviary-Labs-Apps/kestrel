@@ -226,14 +226,15 @@ public static class MetricAppearanceModels
 
     /// <summary>Creates a metric appearance config for the given metric id.</summary>
     /// <param name="metricId">The metric id.</param>
-    /// <remarks><c>fps.avg</c> is enabled by default; other metrics are ready but disabled.</remarks>
+    /// <remarks><c>fps.avg</c> is enabled by default; other metrics are ready but disabled.
+    /// Every metric defaults to showing its label.</remarks>
     public static MetricAppearanceConfig CreateMetricConfig(string metricId)
     {
         bool isPrimary = metricId == MetricIds.FpsAvg;
         return new MetricAppearanceConfig
         {
             IsEnabled = isPrimary,
-            ShowLabel = isPrimary,
+            ShowLabel = true,
             Style = new AppearanceStyle()
         };
     }

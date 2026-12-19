@@ -63,6 +63,7 @@
                                             <DataTemplate DataType="{x:Type vm:MetricSettingsItemViewModel}">
                                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                                     <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled}" Margin="0,0,0,0" />
+                                                    <CheckBox Content="Show Label" IsChecked="{Binding ShowLabel}" Margin="0,0,0,0" />
                                                     <Expander Header="{Binding DisplayName}" IsExpanded="False" IsEnabled="{Binding IsMetricStyleEditable}">
                                                         <controls:StyleAppearanceEditor DataContext="{Binding StyleEditor}" />
                                                     </Expander>

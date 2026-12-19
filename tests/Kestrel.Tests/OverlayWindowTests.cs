@@ -676,4 +676,102 @@ public sealed class OverlayWindowTests
             }
         });
     }
+
+    [Fact]
+    public void OverlayWindow_MetricPills_ShowDistinctLabels_BeforeValue_AndCollapseRedundantFpsUnits()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            // Enable the additional FPS metrics; their labels default to on.
+            h.SettingsService.UpdateProperties(s =>
+            {
+                var fps = s.Sections[MetricSectionId.Fps];
+                fps.Metrics[MetricIds.FpsMax].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsLow1].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsLow01].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsFrametime].IsEnabled = true;
+            });
+            var window = new OverlayWindow(h.ViewModel, h.SettingsService);
+            try
+            {
+                window.Show();
+                PumpDispatcher(window);
+
+                var metricPills = FindVisualChildren<Border>(window)
+                    .Where(b => b.DataContext is OverlayMetricItemViewModel)
+                    .ToList();
+                // fps.avg (default) plus the three newly enabled metrics and frametime.
+                Assert.Equal(5, metricPills.Count);
+
+                var expectedLabels = new Dictionary<string, string>
+                {
+                    [MetricIds.FpsAvg] = "FPS",
+                    [MetricIds.FpsMax] = "Max FPS",
+                    [MetricIds.FpsLow1] = "1% Low",
+                    [MetricIds.FpsLow01] = "0.1% Low",
+                    [MetricIds.FpsFrametime] = "Frame Time",
+                };
+
+                foreach (var metricId in expectedLabels.Keys)
+                {
+                    var pill = metricPills.Single(b => ((OverlayMetricItemViewModel)b.DataContext).MetricId == metricId);
+                    var texts = FindVisualChildren<TextBlock>(pill).ToList();
+                    Assert.Equal(3, texts.Count);
+                    // The label is rendered before the formatted value.
+                    Assert.Equal(expectedLabels[metricId], texts[0].Text);
+                    Assert.Equal(Visibility.Visible, texts[0].Visibility);
+                    Assert.Equal(Visibility.Visible, texts[1].Visibility);
+                    // The fps count metrics collapse the redundant "FPS" unit,
+                    // while fps.frametime keeps its "ms" unit.
+                    if (metricId == MetricIds.FpsFrametime)
+                    {
+                        Assert.Equal(Visibility.Visible, texts[2].Visibility);
+                        Assert.Equal("ms", texts[2].Text);
+                    }
+                    else
+                    {
+                        Assert.Equal(Visibility.Collapsed, texts[2].Visibility);
+                    }
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void OverlayWindow_MetricWithExplicitShowLabelFalse_HidesLabel_AndShowsUnitAfterValue()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            h.SettingsService.UpdateProperties(s =>
+            {
+                var fps = s.Sections[MetricSectionId.Fps];
+                fps.Metrics[MetricIds.FpsMax].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsMax].ShowLabel = false;
+            });
+            var window = new OverlayWindow(h.ViewModel, h.SettingsService);
+            try
+            {
+                window.Show();
+                PumpDispatcher(window);
+
+                var pill = FindVisualChildren<Border>(window)
+                    .Single(b => b.DataContext is OverlayMetricItemViewModel m && m.MetricId == MetricIds.FpsMax);
+                var texts = FindVisualChildren<TextBlock>(pill).ToList();
+                // Label hidden; the unit falls back to being shown after the value.
+                Assert.Equal(Visibility.Collapsed, texts[0].Visibility);
+                Assert.Equal("FPS", texts[2].Text);
+                Assert.Equal(Visibility.Visible, texts[2].Visibility);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
 }

@@ -17,7 +17,7 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 ### Overlay Customization
 - **Multi-Monitor Support:** Select any connected display as the host monitor for the HUD.
 - **Flexible Positioning:** Snap to 6 preset anchors (**Top Left**, **Top Center**, **Top Right**, **Bottom Left**, **Bottom Center**, **Bottom Right**) or unlock the overlay to drag it anywhere on screen. Press `Escape` while unlocked to lock and save the custom coordinates immediately.
-- **Typography & Layout:** Adjust padding (`0–32 px`), font size (`12–48 pt`), font weight (`Light`, `Regular`, `SemiBold`, `Bold`), and whether to show or hide the `FPS` label.
+- **Typography & Layout:** Adjust padding (`0–32 px`), font size (`12–48 pt`), font weight (`Light`, `Regular`, `SemiBold`, `Bold`), and whether to show or hide the `FPS` label. Each metric also shows its specific label (e.g., `Max FPS`, `1% Low`, `Frame Time`) before its value; the per-metric `Show Label` toggle in MainWindow controls this.
 - **Static & Dynamic Color Modes:** Use a custom static font color (default `#FFFFFF`) or enable dynamic FPS thresholds (`< 30 FPS` Red, `30–59 FPS` Yellow, `>= 60 FPS` Green).
 - **Independent Opacity Controls:** Adjust text opacity (`10%–100%`) and background opacity (`0%–100%`, supporting a fully transparent background) separately via sliders or numeric inputs.
 
