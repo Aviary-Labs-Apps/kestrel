@@ -1,5 +1,6 @@
 namespace Kestrel.Services;
 
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
@@ -9,21 +10,38 @@ using Kestrel.Interop;
 
 /// <summary>
 /// Wraps Win32 RegisterHotKey/UnregisterHotKey via an HwndSource message hook.
-/// Handles system-wide hotkey registration for toggling overlay visibility.
+/// Handles system-wide hotkey registration for toggling overlay visibility
+/// and the benchmark capture. Supports multiple registered hotkey ids:
+/// <see cref="ToggleOverlayHotkeyId"/> (overlay toggle) and
+/// <see cref="BenchmarkToggleHotkeyId"/> (benchmark capture toggle).
 /// </summary>
 public class HotkeyService : IDisposable
 {
-    private const int HotkeyId = 1;
+    /// <summary>Hotkey id for the overlay toggle hotkey.</summary>
+    public const int ToggleOverlayHotkeyId = 1;
+
+    /// <summary>Hotkey id for the benchmark capture toggle hotkey.</summary>
+    public const int BenchmarkToggleHotkeyId = 2;
+
+    private const int WM_HOTKEY = 0x0312;
+
+    private static readonly int[] RegisteredHotkeyIds = { ToggleOverlayHotkeyId, BenchmarkToggleHotkeyId };
 
     private readonly Window _ownerWindow;
     private readonly SettingsService _settingsService;
+    private readonly HashSet<int> _registeredIds = new();
     private HwndSource? _hwndSource;
     private bool _isRegistered = false;
 
     /// <summary>
-    /// Event triggered when the hotkey is pressed.
+    /// Event triggered when the overlay toggle hotkey is pressed.
     /// </summary>
     public event Action? HotkeyPressed;
+
+    /// <summary>
+    /// Event triggered when the benchmark capture toggle hotkey is pressed.
+    /// </summary>
+    public event Action? BenchmarkHotkeyPressed;
 
     /// <summary>
     /// Initialize the hotkey service.
@@ -37,7 +55,7 @@ public class HotkeyService : IDisposable
     }
 
     /// <summary>
-    /// Register the hotkey with the system.
+    /// Register the hotkeys with the system.
     /// </summary>
     public void Register()
     {
@@ -46,19 +64,6 @@ public class HotkeyService : IDisposable
 
         try
         {
-            var settings = _settingsService.Settings;
-
-            // Build modifiers mask
-            uint modifiers = 0;
-            if (settings.HotkeyModifiers.HasFlag(HotkeyModifier.Ctrl))
-                modifiers |= Win32Native.MOD_CONTROL;
-            if (settings.HotkeyModifiers.HasFlag(HotkeyModifier.Shift))
-                modifiers |= Win32Native.MOD_SHIFT;
-            if (settings.HotkeyModifiers.HasFlag(HotkeyModifier.Alt))
-                modifiers |= Win32Native.MOD_ALT;
-            if (settings.HotkeyModifiers.HasFlag(HotkeyModifier.Win))
-                modifiers |= Win32Native.MOD_WIN;
-
             nint hwnd = new WindowInteropHelper(_ownerWindow).EnsureHandle();
             _hwndSource = HwndSource.FromHwnd(hwnd);
             if (_hwndSource == null)
@@ -69,15 +74,36 @@ public class HotkeyService : IDisposable
 
             _hwndSource.AddHook(HwndHook);
 
-            if (!Win32Native.RegisterHotKey(hwnd, HotkeyId, modifiers, (uint)settings.HotkeyKey))
+            var settings = _settingsService.Settings;
+
+            foreach (int hotkeyId in RegisteredHotkeyIds)
             {
-                Trace.WriteLine($"Failed to register hotkey. Modifiers: {modifiers}, VK: {settings.HotkeyKey}");
-                _hwndSource.RemoveHook(HwndHook);
-                _hwndSource = null;
-                return;
+                // Overlay hotkey uses the legacy hotkey settings; the benchmark
+                // hotkey uses its own settings.
+                int key = hotkeyId == ToggleOverlayHotkeyId ? settings.HotkeyKey : settings.BenchmarkHotkeyKey;
+                HotkeyModifier modifiers = hotkeyId == ToggleOverlayHotkeyId ? settings.HotkeyModifiers : settings.BenchmarkHotkeyModifiers;
+
+                if (key <= 0)
+                {
+                    Trace.WriteLine($"Hotkey id {hotkeyId} has an invalid key code; skipping registration.");
+                    continue;
+                }
+
+                if (!Win32Native.RegisterHotKey(hwnd, hotkeyId, ToModifierMask(modifiers), (uint)key))
+                {
+                    Trace.WriteLine($"Failed to register hotkey {hotkeyId}. Key: {key}");
+                    continue;
+                }
+
+                _registeredIds.Add(hotkeyId);
             }
 
-            _isRegistered = true;
+            _isRegistered = _registeredIds.Count > 0;
+            if (!_isRegistered)
+            {
+                _hwndSource.RemoveHook(HwndHook);
+                _hwndSource = null;
+            }
         }
         catch (Exception ex)
         {
@@ -86,11 +112,11 @@ public class HotkeyService : IDisposable
     }
 
     /// <summary>
-    /// Unregister the hotkey from the system.
+    /// Unregister all registered hotkeys from the system.
     /// </summary>
     public void Unregister()
     {
-        if (!_isRegistered)
+        if (!_isRegistered && _registeredIds.Count == 0)
             return;
 
         try
@@ -104,7 +130,10 @@ public class HotkeyService : IDisposable
             nint hwnd = new WindowInteropHelper(_ownerWindow).Handle;
             if (hwnd != IntPtr.Zero)
             {
-                Win32Native.UnregisterHotKey(hwnd, HotkeyId);
+                foreach (int hotkeyId in _registeredIds)
+                {
+                    Win32Native.UnregisterHotKey(hwnd, hotkeyId);
+                }
             }
         }
         catch (Exception ex)
@@ -112,11 +141,12 @@ public class HotkeyService : IDisposable
             Trace.WriteLine($"Failed to unregister hotkey: {ex.Message}");
         }
 
+        _registeredIds.Clear();
         _isRegistered = false;
     }
 
     /// <summary>
-    /// Re-register the hotkey with updated settings.
+    /// Re-register the hotkeys with updated settings.
     /// </summary>
     public void Reregister()
     {
@@ -129,14 +159,17 @@ public class HotkeyService : IDisposable
     /// </summary>
     private IntPtr HwndHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        const int WM_HOTKEY = 0x0312;
-
         if (msg == WM_HOTKEY)
         {
-            // Check if this is our hotkey
-            if (wParam.ToInt32() == HotkeyId)
+            int hotkeyId = wParam.ToInt32();
+            if (hotkeyId == ToggleOverlayHotkeyId)
             {
                 HotkeyPressed?.Invoke();
+                handled = true;
+            }
+            else if (hotkeyId == BenchmarkToggleHotkeyId)
+            {
+                BenchmarkHotkeyPressed?.Invoke();
                 handled = true;
             }
         }
@@ -145,7 +178,24 @@ public class HotkeyService : IDisposable
     }
 
     /// <summary>
-    /// Dispose the service and unregister the hotkey.
+    /// Convert hotkey modifier flags to a Win32 modifier mask.
+    /// </summary>
+    private static uint ToModifierMask(HotkeyModifier modifiers)
+    {
+        uint mask = 0;
+        if (modifiers.HasFlag(HotkeyModifier.Ctrl))
+            mask |= Win32Native.MOD_CONTROL;
+        if (modifiers.HasFlag(HotkeyModifier.Shift))
+            mask |= Win32Native.MOD_SHIFT;
+        if (modifiers.HasFlag(HotkeyModifier.Alt))
+            mask |= Win32Native.MOD_ALT;
+        if (modifiers.HasFlag(HotkeyModifier.Win))
+            mask |= Win32Native.MOD_WIN;
+        return mask;
+    }
+
+    /// <summary>
+    /// Dispose the service and unregister the hotkeys.
     /// </summary>
     public void Dispose()
     {

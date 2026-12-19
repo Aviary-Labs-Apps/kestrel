@@ -65,6 +65,10 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
     // and D3D via the kernel) that are consumed only as a fallback.
     private static readonly Guid DxgKrnlProviderGuid = new("802EC45A-1E99-4B83-9920-87C98277BA9D");
 
+    // Frame-time deltas below this value are duplicate swapchain bursts and are
+    // not reported as valid frame deltas (mirrors FrameRateWindow.MinValidFrameTimeMs).
+    private const double MinValidFrameTimeMs = 0.2;
+
     // Microsoft-Windows-DXGI event IDs: Present_Start and PresentMultiplaneOverlay_Start.
     private const int DxgiPresentStartId = 42;
     private const int DxgiPresentMpoStartId = 55;
@@ -76,10 +80,20 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
 
     private readonly object _lock = new();
     private readonly object _countsLock = new();
+    private readonly object _frameDeltaLock = new();
     private readonly object _consumerLock = new();
     private readonly Dictionary<int, FrameRateWindow> _frameWindows = new();
     private readonly Dictionary<int, FrameRateWindow> _dxgKrnlWindows = new();
+    private readonly Dictionary<int, long> _lastFrameTicksByPid = new();
     private readonly HashSet<string> _activeConsumers = new();
+
+    /// <summary>
+    /// Event invoked when a valid inter-frame time (frame delta) is observed for a
+    /// target PID. Arguments are the target PID and the frame time in milliseconds.
+    /// Used by the benchmark capture to record exact frame deltas from the same
+    /// ETW session (no second session is created).
+    /// </summary>
+    public event Action<int, double>? FrameDeltaOccurred;
 
     private TraceEventSession? _session;
     private Thread? _processingThread;
@@ -571,9 +585,11 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
         long qpc = data.TimeStampQPC;
 #pragma warning restore CS0618
 
+        long eventTick;
         lock (_countsLock)
         {
             long timestamp = ToStopwatchTicksLocked(qpc);
+            eventTick = timestamp;
             long receivedTick = Stopwatch.GetTimestamp();
 
             if (isDxgi)
@@ -585,6 +601,36 @@ public class FpsMetricProvider : IMetricProvider, IPollingIntervalAware, IFrameT
             {
                 FrameRateWindow window = GetOrCreateDxgKrnlWindowLocked(data.ProcessID);
                 window.AddFrame(timestamp, receivedTick);
+            }
+        }
+
+        // Surface valid inter-frame deltas for this PID (used by the benchmark
+        // capture) without creating a second ETW session.
+        TrackFrameDelta(data.ProcessID, eventTick);
+    }
+
+    /// <summary>
+    /// Tracks the last frame tick per PID and raises <see cref="FrameDeltaOccurred"/>
+    /// with the inter-frame time (ms) for valid deltas (>= MinValidFrameTimeMs).
+    /// Duplicate swapchain bursts (deltas below the minimum) are coalesced: the
+    /// last tick is not advanced, matching FrameRateWindow frame-time semantics.
+    /// </summary>
+    private void TrackFrameDelta(int pid, long tick)
+    {
+        lock (_frameDeltaLock)
+        {
+            if (_lastFrameTicksByPid.TryGetValue(pid, out long last) && tick > last)
+            {
+                double frameTimeMs = (tick - last) * 1000.0 / Stopwatch.Frequency;
+                if (frameTimeMs >= MinValidFrameTimeMs)
+                {
+                    FrameDeltaOccurred?.Invoke(pid, frameTimeMs);
+                    _lastFrameTicksByPid[pid] = tick;
+                }
+            }
+            else
+            {
+                _lastFrameTicksByPid[pid] = tick;
             }
         }
     }

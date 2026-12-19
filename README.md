@@ -12,6 +12,7 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 - **OS-Level Frame Tracking:** Reads `Microsoft-Windows-DXGI` Present events via ETW (with per-poll buffer flushing) at a `1000ms` polling interval and computes FPS the same way Intel PresentMon does — QPC-timestamped presents aggregated in a sliding ~1 second window, reported as `1000 / average frame time` (Steam-counter-style integer display).
 - **Automatic & Manual Targeting:** Tracks the active foreground window automatically or locks onto a specific running application selected from a dropdown.
 - **Extensible Metric Pipeline:** Built around an `IMetricProvider` contract so additional telemetry (frametime, 1% lows, CPU/GPU load, memory, temperatures) can plug into the polling engine cleanly.
+- **Benchmark Capture:** Start/stop a frame-time benchmark capture via a global hotkey (or the settings toggle) and export a CSV (`FrameIndex,FrameTimeMs,InstantFps`) plus a summary (`Avg`, `Max`, `1% Low`, `0.1% Low`) to `%AppData%\Kestrel\Benchmarks\`.
 
 ### Overlay Customization
 - **Multi-Monitor Support:** Select any connected display as the host monitor for the HUD.

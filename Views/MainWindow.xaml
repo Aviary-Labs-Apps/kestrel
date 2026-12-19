@@ -214,6 +214,15 @@
                             <ComboBox Width="90" ItemsSource="{Binding HotkeyKeys}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedHotkeyKey}" />
                         </StackPanel>
 
+                        <TextBlock Text="Toggle Benchmark Hotkey" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <ComboBox Width="160" ItemsSource="{Binding HotkeyModifiers}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedBenchmarkHotkeyModifier}" Margin="0,0,8,0" />
+                            <ComboBox Width="90" ItemsSource="{Binding HotkeyKeys}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedBenchmarkHotkeyKey}" />
+                        </StackPanel>
+
+                        <TextBlock Text="Benchmark Status" Margin="0,0,0,4" />
+                        <TextBlock Text="{Binding LastBenchmarkSummaryText}" Margin="0,0,0,4" />
+
                         <TextBlock Text="Close Window Action" Margin="0,0,0,4" />
                         <ComboBox Width="200" HorizontalAlignment="Left" ItemsSource="{Binding CloseWindowActions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,14" />
 

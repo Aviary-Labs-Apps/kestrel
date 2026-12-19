@@ -230,6 +230,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly OverlayWindow _overlayWindow;
     private readonly IEnumerable<IMetricProvider> _metricProviders;
     private readonly IFrameTelemetrySource? _frameTelemetrySource;
+    private readonly BenchmarkService _benchmarkService;
     private readonly Dictionary<string, IMetricProvider> _providerByMetricId = new();
     private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
@@ -301,7 +302,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         StartupService startupService,
         IEnumerable<IMetricProvider> metricProviders,
         IFrameTelemetrySource? frameTelemetrySource = null,
-        OverlayViewModel? overlayViewModel = null)
+        OverlayViewModel? overlayViewModel = null,
+        BenchmarkService? benchmarkService = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _overlayWindow = overlayWindow ?? throw new ArgumentNullException(nameof(overlayWindow));
@@ -309,6 +311,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _startupService = startupService ?? throw new ArgumentNullException(nameof(startupService));
         _metricProviders = metricProviders ?? throw new ArgumentNullException(nameof(metricProviders));
         _frameTelemetrySource = frameTelemetrySource;
+        _benchmarkService = benchmarkService ?? new BenchmarkService();
+        if (_frameTelemetrySource is FpsMetricProvider fpsProvider)
+        {
+            // Forward exact frame deltas from the shared ETW session into the
+            // benchmark capture (no second ETW session).
+            fpsProvider.FrameDeltaOccurred += (_, frameTimeMs) => _benchmarkService.RecordFrameDelta(frameTimeMs);
+        }
         foreach (var provider in metricProviders)
         {
             if (provider is not null)
@@ -837,6 +846,95 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 HotkeyChanged?.Invoke();
             }
         }
+    }
+
+    /// <summary>Selected modifiers for the benchmark toggle hotkey.</summary>
+    public HotkeyModifierOption SelectedBenchmarkHotkeyModifier
+    {
+        get
+        {
+            var mods = _settingsService.Settings.BenchmarkHotkeyModifiers;
+            return CachedHotkeyModifiers.FirstOrDefault(m => m.Modifiers == mods)
+                   ?? CachedHotkeyModifiers[0];
+        }
+        set
+        {
+            if (value != null && _settingsService.Settings.BenchmarkHotkeyModifiers != value.Modifiers)
+            {
+                _settingsService.UpdateProperties(s => s.BenchmarkHotkeyModifiers = value.Modifiers);
+                OnPropertyChanged(nameof(SelectedBenchmarkHotkeyModifier));
+                HotkeyChanged?.Invoke();
+            }
+        }
+    }
+
+    /// <summary>Selected key for the benchmark toggle hotkey.</summary>
+    public HotkeyKeyOption SelectedBenchmarkHotkeyKey
+    {
+        get
+        {
+            int vk = _settingsService.Settings.BenchmarkHotkeyKey;
+            return CachedHotkeyKeys.FirstOrDefault(k => k.VirtualKey == vk)
+                   ?? CachedHotkeyKeys.First(k => k.VirtualKey == 0x46);
+        }
+        set
+        {
+            if (value != null && _settingsService.Settings.BenchmarkHotkeyKey != value.VirtualKey)
+            {
+                _settingsService.UpdateProperties(s => s.BenchmarkHotkeyKey = value.VirtualKey);
+                OnPropertyChanged(nameof(SelectedBenchmarkHotkeyKey));
+                HotkeyChanged?.Invoke();
+            }
+        }
+    }
+
+    /// <summary>Whether a benchmark capture is in progress.</summary>
+    public bool IsBenchmarkCapturing => _benchmarkService.IsCapturing;
+
+    /// <summary>Status text for the last completed benchmark export.</summary>
+    public string? LastBenchmarkSummaryText { get; private set; }
+
+    /// <summary>Toggles the benchmark capture (starts when stopped, stops and
+    /// exports when capturing). Wired to the benchmark hotkey and the toggle command.</summary>
+    [RelayCommand]
+    public void ToggleBenchmark()
+    {
+        if (_benchmarkService.IsCapturing)
+        {
+            _ = StopBenchmarkAndExportAsync();
+        }
+        else
+        {
+            _benchmarkService.StartCapture(null);
+            OnPropertyChanged(nameof(IsBenchmarkCapturing));
+        }
+    }
+
+    private async Task StopBenchmarkAndExportAsync()
+    {
+        BenchmarkSummary? summary;
+        try
+        {
+            summary = await _benchmarkService.StopCaptureAndExportAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        LastBenchmarkSummaryText = FormatLastSummary(summary);
+        OnPropertyChanged(nameof(IsBenchmarkCapturing));
+        OnPropertyChanged(nameof(LastBenchmarkSummaryText));
+    }
+
+    private static string FormatLastSummary(BenchmarkSummary? summary)
+    {
+        if (summary is null || summary.FrameCount == 0)
+        {
+            return "No frames captured.";
+        }
+
+        return $"Frames: {summary.FrameCount}, Avg: {summary.AverageFps:0.00} FPS, Max: {summary.MaxFps:0.00} FPS, 1% Low: {summary.OnePercentLowFps:0.00} FPS, 0.1% Low: {summary.PointOnePercentLowFps:0.00} FPS";
     }
 
     public CloseActionOption SelectedCloseWindowAction

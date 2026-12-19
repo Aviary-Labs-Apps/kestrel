@@ -188,6 +188,16 @@ public class AppSettings
     public int HotkeyKey { get; set; } = 0x46; // VK_F
 
     /// <summary>
+    /// Hotkey key code for the benchmark toggle hotkey (default F key).
+    /// </summary>
+    public int BenchmarkHotkeyKey { get; set; } = 0x46;
+
+    /// <summary>
+    /// Hotkey modifier keys for the benchmark toggle hotkey.
+    /// </summary>
+    public HotkeyModifier BenchmarkHotkeyModifiers { get; set; } = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
+
+    /// <summary>
     /// Polling interval in milliseconds (250, 500, or 1000; default 1000).
     /// Invalid values are normalized to the nearest supported interval.
     /// </summary>
@@ -261,6 +271,8 @@ public class AppSettings
         PixelShiftIntervalMinutes = 2;
         HotkeyModifiers = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
         HotkeyKey = 0x46;
+        BenchmarkHotkeyKey = 0x46;
+        BenchmarkHotkeyModifiers = HotkeyModifier.Ctrl | HotkeyModifier.Shift;
         PollingIntervalMs = DefaultPollingIntervalMs;
         LayoutOrientation = OverlayLayoutOrientation.Horizontal;
         ShowFrametimeSparkline = false;

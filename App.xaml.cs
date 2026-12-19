@@ -41,6 +41,7 @@ public partial class App : Application
         services.AddSingleton<StartupService>(_ =>
             new StartupService(Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty));
         services.AddSingleton<TelemetryEngine>();
+        services.AddSingleton<BenchmarkService>();
 
         // Single FpsMetricProvider instance; forward the source and metric contracts to it.
         services.AddSingleton<FpsMetricProvider>(sp => new FpsMetricProvider
@@ -136,6 +137,7 @@ public partial class App : Application
 
         _hotkeyService = new HotkeyService(_mainWindow, _settingsService);
         _hotkeyService.HotkeyPressed += OnHotkeyPressed;
+        _hotkeyService.BenchmarkHotkeyPressed += OnBenchmarkHotkeyPressed;
         _hotkeyService.Register();
 
         // Show overlay if enabled in settings (manual override)
@@ -340,6 +342,11 @@ public partial class App : Application
     private void OnHotkeyPressed()
     {
         _mainViewModel?.ToggleOverlayVisibilityFromHotkey();
+    }
+
+    private void OnBenchmarkHotkeyPressed()
+    {
+        _mainViewModel?.ToggleBenchmark();
     }
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
