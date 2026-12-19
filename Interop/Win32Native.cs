@@ -223,14 +223,16 @@ public static class Win32Native
     #region System Times
 
     /// <summary>Windows FILETIME structure; 100 ns units since 1601.</summary>
+    /// The FILETIME is two 32-bit DWORDs (dwLowDateTime, dwHighDateTime).
     [StructLayout(LayoutKind.Sequential)]
     public struct FileTime
     {
-        public ulong LowDateTime;
-        public ulong HighDateTime;
+        public uint LowDateTime;
+        public uint HighDateTime;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll", EntryPoint = "GetSystemTimes", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemTimesNative(out FileTime idleTime, out FileTime kernelTime, out FileTime userTime);
 
     /// <summary>
@@ -250,7 +252,7 @@ public static class Win32Native
     /// <summary>Converts a FILETIME to a ulong of 100 ns ticks since 1601.</summary>
     private static ulong ToTicks(FileTime fileTime)
     {
-        return (ulong)(fileTime.HighDateTime << 32 | fileTime.LowDateTime);
+        return ((ulong)fileTime.HighDateTime << 32) | fileTime.LowDateTime;
     }
 
     #endregion
@@ -434,12 +436,21 @@ public static class Win32Native
     /// <summary>
     /// Collects the current utilization percentages for each counter instance
     /// (one value per GPU engine/adapter instance). Returns null when the
-    /// collection is in warm-up (PDH_CSTATUS_INVALID_DATA) or fails.
+    /// collection fails.
     /// </summary>
     public static double?[]? CollectGpuEngineUtilizations(IntPtr query, IntPtr counter)
     {
-        // Warm-up: the first collect can return PDH_CSTATUS_INVALID_DATA.
-        int collectStatus = PdhCollectQueryData(query);
+        // Warm-up: the first collect can report PDH_CSTATUS_INVALID_DATA.
+        // Retry until a valid data collection so the first poll is not
+        // discarded; bounded to avoid spinning on a broken query.
+        int collectStatus = PDH_CSTATUS_INVALID_DATA;
+        int attempts = 0;
+        while (collectStatus != PDH_CSTATUS_VALID_DATA && collectStatus != PDH_CSTATUS_NEW_DATA && attempts < 10)
+        {
+            collectStatus = PdhCollectQueryData(query);
+            attempts++;
+        }
+
         if (collectStatus != PDH_CSTATUS_VALID_DATA && collectStatus != PDH_CSTATUS_NEW_DATA)
         {
             return null;
@@ -460,28 +471,41 @@ public static class Win32Native
         if (status == PDH_MORE_DATA)
         {
             // First call: retrieve the required buffer size and item count.
-            if (itemCount <= 0)
+            if (itemCount <= 0 || bufferSize <= 0)
             {
-                return Array.Empty<double?>();
-            }
-
-            IntPtr pItems = Marshal.AllocHGlobal(Marshal.SizeOf<PdhFmtCounterValueItem>() * itemCount);
-            status = PdhGetFormattedCounterArrayW(hCounter, PDH_FMT_DOUBLE, ref bufferSize, ref itemCount, pItems);
-            if (status != PDH_CSTATUS_VALID_DATA && status != PDH_CSTATUS_NEW_DATA)
-            {
-                Marshal.FreeHGlobal(pItems);
                 return null;
             }
 
-            var values = new List<double?>();
-            for (int i = 0; i < itemCount; i++)
+            IntPtr pItems = IntPtr.Zero;
+            try
             {
-                var item = Marshal.PtrToStructure<PdhFmtCounterValueItem>(IntPtr.Add(pItems, i * Marshal.SizeOf<PdhFmtCounterValueItem>()));
-                values.Add(item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA ? item.FmtValue.Value : null);
-            }
+                // PdhGetFormattedCounterArrayW writes the instance name
+                // strings after the item array, inside bufferSize bytes,
+                // so the buffer must be at least bufferSize bytes.
+                pItems = Marshal.AllocHGlobal(bufferSize);
+                status = PdhGetFormattedCounterArrayW(hCounter, PDH_FMT_DOUBLE, ref bufferSize, ref itemCount, pItems);
+                if (status != PDH_CSTATUS_VALID_DATA && status != PDH_CSTATUS_NEW_DATA)
+                {
+                    return null;
+                }
 
-            Marshal.FreeHGlobal(pItems);
-            return values.ToArray();
+                var values = new List<double?>();
+                for (int i = 0; i < itemCount; i++)
+                {
+                    var item = Marshal.PtrToStructure<PdhFmtCounterValueItem>(IntPtr.Add(pItems, i * Marshal.SizeOf<PdhFmtCounterValueItem>()));
+                    // Accept both valid and new data items; invalid items yield null.
+                    values.Add(item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA ? item.FmtValue.Value : null);
+                }
+
+                return values.ToArray();
+            }
+            finally
+            {
+                if (pItems != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(pItems);
+                }
+            }
         }
 
         if (status != PDH_CSTATUS_VALID_DATA && status != PDH_CSTATUS_NEW_DATA)

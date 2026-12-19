@@ -31,7 +31,7 @@ public interface IGpuTemperatureBackend
 /// </summary>
 internal sealed class NvmlGpuTemperatureBackend : IGpuTemperatureBackend
 {
-    // NVML_TEMPERATURE_GPU sensor type (nvml.h); the temperature is reported in milli-degrees Celsius.
+    // NVML_TEMPERATURE_GPU sensor type (nvml.h).
     private const int NvmlTemperatureSensorGpu = 0;
 
     private static readonly string[] RequiredSymbols =
@@ -45,7 +45,7 @@ internal sealed class NvmlGpuTemperatureBackend : IGpuTemperatureBackend
     private IntPtr _libraryHandle;
     private bool _isNvmlInitialized;
     private bool _isInitialized;
-    private double? _temperature;
+    private IntPtr _device;
 
     /// <summary>
     /// Probes for nvml.dll and resolves the required NVML entry points.
@@ -83,12 +83,41 @@ internal sealed class NvmlGpuTemperatureBackend : IGpuTemperatureBackend
     /// <inheritdoc />
     public bool IsSupported => _isInitialized;
 
-    /// <inheritdoc />
-    public double? GetTemperature() => _isInitialized ? _temperature : null;
+    /// <summary>
+    /// Gets the current GPU temperature in degrees Celsius, polling
+    /// nvmlDeviceGetTemperature on every call (no cached startup reading).
+    /// Returns null when the backend is not initialized or the NVML call
+    /// fails.
+    /// </summary>
+    public double? GetTemperature()
+    {
+        if (!_isInitialized || _device == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            uint temp;
+            if (NvmlStubs.NvmlDeviceGetTemperature(_device, NvmlTemperatureSensorGpu, out temp) != 0)
+            {
+                return null;
+            }
+
+            // nvmlDeviceGetTemperature returns the temperature in
+            // whole degrees Celsius (nvml.h), not milli-degrees.
+            return (double)temp;
+        }
+        catch
+        {
+            // Never throw.
+            return null;
+        }
+    }
 
     /// <summary>
-    /// Attempts to initialize NVML (nvmlInit_v2) and read the GPU temperature
-    /// of device index 0 (nvmlDeviceGetHandleByIndex_v2 + nvmlDeviceGetTemperature).
+    /// Attempts to initialize NVML (nvmlInit_v2) and locate the device
+    /// handle for device index 0 (nvmlDeviceGetHandleByIndex_v2).
     /// Never throws; failures leave the backend unsupported.
     /// </summary>
     internal void TryInitialize()
@@ -115,14 +144,7 @@ internal sealed class NvmlGpuTemperatureBackend : IGpuTemperatureBackend
                 return;
             }
 
-            // nvmlDeviceGetTemperature: GPU sensor reading, in milli-degrees Celsius.
-            uint tempMilli = 0;
-            if (NvmlStubs.NvmlDeviceGetTemperature(device, NvmlTemperatureSensorGpu, out tempMilli) != 0)
-            {
-                return;
-            }
-
-            _temperature = tempMilli / 1000.0;
+            _device = device;
             _isInitialized = true;
         }
         catch
@@ -164,7 +186,7 @@ internal sealed class NvmlGpuTemperatureBackend : IGpuTemperatureBackend
 
         _isNvmlInitialized = false;
         _isInitialized = false;
-        _temperature = null;
+        _device = IntPtr.Zero;
     }
 }
 
@@ -174,15 +196,17 @@ internal sealed class NvmlGpuTemperatureBackend : IGpuTemperatureBackend
 public sealed class GpuTempMetricProvider : IMetricProvider, IDisposable
 {
     private IGpuTemperatureBackend? _backend;
+    private readonly bool _createsDefaultBackend;
     private readonly object _lock = new();
     private bool _isEnabled;
     private bool _isSupported;
+    private bool _defaultBackendCreated;
     private double _currentValue;
 
     /// <summary>
     /// Creates a provider that probes for user-mode vendor libraries (nvml.dll for NVIDIA) automatically.
     /// </summary>
-    public GpuTempMetricProvider() : this(CreateDefaultBackend())
+    public GpuTempMetricProvider() : this(null)
     {
     }
 
@@ -193,6 +217,7 @@ public sealed class GpuTempMetricProvider : IMetricProvider, IDisposable
     {
         _backend = backend;
         _isSupported = backend?.IsSupported ?? false;
+        _createsDefaultBackend = backend == null;
     }
 
     /// <summary>
@@ -234,11 +259,29 @@ public sealed class GpuTempMetricProvider : IMetricProvider, IDisposable
     public bool IsEnabled
     {
         get => _isEnabled;
-        set => _isEnabled = value;
+        set
+        {
+            if (_isEnabled == value)
+            {
+                return;
+            }
+
+            _isEnabled = value;
+            // Live (default) backend: re-create on enable, shut down on
+            // disable so handles do not leak while disabled.
+            if (value)
+            {
+                EnsureBackend();
+            }
+            else
+            {
+                ShutdownBackend();
+            }
+        }
     }
 
-    /// <summary>Start the metric collection (no-op; sampling happens on demand via GetCurrentValue).</summary>
-    public void Start() { }
+    /// <summary>Start the metric collection (ensures the default backend exists).</summary>
+    public void Start() => EnsureBackend();
 
     /// <summary>
     /// Stop the metric collection and shut down the backend, if any.
@@ -261,6 +304,12 @@ public sealed class GpuTempMetricProvider : IMetricProvider, IDisposable
             if (!_isEnabled)
             {
                 return _currentValue;
+            }
+
+            if (!_isSupported || _backend is null)
+            {
+                // Try to (re-)create the default backend lazily.
+                EnsureBackend();
             }
 
             if (!_isSupported || _backend is null)
@@ -307,5 +356,27 @@ public sealed class GpuTempMetricProvider : IMetricProvider, IDisposable
         {
             // Shutdown must never throw.
         }
+
+        if (_createsDefaultBackend)
+        {
+            // Allow the default backend to be re-created when re-enabled.
+            _defaultBackendCreated = false;
+        }
+    }
+
+    /// <summary>
+    /// Creates the default backend (probes nvml.dll) on first use.
+    /// Injected backends are never re-created.
+    /// </summary>
+    private void EnsureBackend()
+    {
+        if (_backend is not null || !_createsDefaultBackend || _defaultBackendCreated)
+        {
+            return;
+        }
+
+        _defaultBackendCreated = true;
+        _backend = CreateDefaultBackend();
+        _isSupported = _backend?.IsSupported ?? false;
     }
 }

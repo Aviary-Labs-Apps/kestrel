@@ -120,3 +120,40 @@ public sealed class CpuLoadMetricProviderTests
         Assert.Equal(0.0, provider.GetCurrentValue());
     }
 }
+
+/// <summary>
+/// KES-3 regression tests for the Win32Native.GetSystemTimes P/Invoke
+/// (FileTime layout + live call) and for the CPU load provider's
+/// default sampling delegate.
+/// </summary>
+public sealed class CpuLoadMetricProviderInteropTests
+{
+    [Fact]
+    public void GetSystemTimes_LiveCall_SucceedsWithoutThrowing()
+    {
+        // Regression: the GetSystemTimes P/Invoke previously had a wrong
+        // EntryPoint (EntryPointNotFoundException) and a malformed
+        // FileTime, so every call threw.
+        var (idle, kernel, user) = Kestrel.Interop.Win32Native.GetSystemTimes();
+        Assert.True(idle > 0, "idle ticks since 1601 should be positive");
+        Assert.True(kernel > 0, "kernel ticks since 1601 should be positive");
+        Assert.True(user > 0, "user ticks since 1601 should be positive");
+    }
+
+    [Fact]
+    public void FileTime_MarshalSize_Is8Bytes()
+    {
+        // FILETIME is two 32-bit DWORDs (8 bytes total).
+        Assert.Equal(8, System.Runtime.InteropServices.Marshal.SizeOf<Kestrel.Interop.Win32Native.FileTime>());
+    }
+
+    [Fact]
+    public void DefaultSamplingDelegate_DoesNotThrow()
+    {
+        // The default sampling delegate is Win32Native.GetSystemTimes;
+        // the first sample initializes the baseline without throwing.
+        var provider = new CpuLoadMetricProvider();
+        provider.IsEnabled = true;
+        Assert.Equal(0.0, provider.GetCurrentValue(), 5);
+    }
+}
