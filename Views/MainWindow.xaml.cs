@@ -2,7 +2,6 @@ namespace Kestrel.Views;
 
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using Kestrel.Core.Models;
 using Kestrel.Services;
 using Kestrel.ViewModels;
@@ -25,14 +24,6 @@ public partial class MainWindow : FluentWindow
         DataContext = _viewModel;
 
         InitializeComponent();
-    }
-
-    private void OnNumericTextBoxKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && sender is System.Windows.Controls.TextBox textBox)
-        {
-            textBox.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
-        }
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)

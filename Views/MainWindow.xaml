@@ -148,69 +148,6 @@
                     </StackPanel>
                 </Expander>
 
-                <!-- Appearance -->
-                <Expander Header="Appearance" IsExpanded="False" Margin="0,0,0,10">
-                    <StackPanel Margin="4">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <StackPanel Width="140" Margin="0,0,16,0">
-                                <TextBlock Text="Padding (0–32 px)" Margin="0,0,0,4" />
-                                <TextBox Text="{Binding Padding, UpdateSourceTrigger=LostFocus}" />
-                            </StackPanel>
-                            <StackPanel Width="140" Margin="0,0,16,0">
-                                <TextBlock Text="Font Size (12–48 pt)" Margin="0,0,0,4" />
-                                <TextBox Text="{Binding FontSize, UpdateSourceTrigger=LostFocus}" />
-                            </StackPanel>
-                            <StackPanel Width="160">
-                                <TextBlock Text="Font Weight" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{Binding FontWeights}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedFontWeight}" />
-                            </StackPanel>
-                        </StackPanel>
-
-                        <CheckBox Content="Show FPS Label" IsChecked="{Binding ShowFpsLabel}" Margin="0,4,0,6" />
-                        <CheckBox Content="Dynamic FPS Color (&lt;30 Red, 30–59 Yellow, ≥60 Green)" IsChecked="{Binding IsDynamicFontColor}" Margin="0,0,0,10" />
-
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="165" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="160" />
-                                <ColumnDefinition Width="64" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Command="{Binding PickFontColorCommand}" HorizontalAlignment="Left">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="14" Height="14" CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="{Binding FontColorPreviewBrush}" Margin="0,0,8,0" />
-                                    <TextBlock Text="Font Color" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <TextBlock Grid.Column="1" Text="Text Opacity:" VerticalAlignment="Center" Margin="8,0,10,0" />
-                            <Slider Grid.Column="2" Minimum="10" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding TextOpacity, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <TextBox Grid.Column="3" Text="{Binding TextOpacity, UpdateSourceTrigger=LostFocus}" KeyDown="OnNumericTextBoxKeyDown" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="4" Text="%" VerticalAlignment="Center" Margin="6,0,0,0" />
-                        </Grid>
-
-                        <Grid Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="165" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="160" />
-                                <ColumnDefinition Width="64" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Command="{Binding PickBackgroundColorCommand}" HorizontalAlignment="Left">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Width="14" Height="14" CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" Background="{Binding BackgroundColorPreviewBrush}" Margin="0,0,8,0" />
-                                    <TextBlock Text="Background Color" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <TextBlock Grid.Column="1" Text="Background Opacity:" VerticalAlignment="Center" Margin="8,0,10,0" />
-                            <Slider Grid.Column="2" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding BackgroundOpacity, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <TextBox Grid.Column="3" Text="{Binding BackgroundOpacity, UpdateSourceTrigger=LostFocus}" KeyDown="OnNumericTextBoxKeyDown" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="4" Text="%" VerticalAlignment="Center" Margin="6,0,0,0" />
-                        </Grid>
-                    </StackPanel>
-                </Expander>
-
                 <!-- OLED & Hotkeys -->
                 <Expander Header="OLED Protection, Hotkeys &amp; Behavior" IsExpanded="False" Margin="0,0,0,10">
                     <StackPanel Margin="4">
