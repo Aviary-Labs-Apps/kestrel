@@ -20,7 +20,7 @@ Phased feature plans (sized for small, local-AI tasks) live in `ROADMAP.md`.
 
 Never save or copy built exes to ad-hoc paths. When generating a build for testing, always publish into the artifacts folder:
 
-```powershell
+```bash
 dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained false -o artifacts/publish
 ```
 
@@ -63,7 +63,7 @@ Rules:
 - **Verify with runs, not speculation:** After each small edit, run `dotnet build` or `dotnet run` (or a targeted repro) right away instead of reasoning through multiple speculative changes at once.
 - **No repeat loops:** Do not re-read files whose relevant code is already in context without a specific new target, and never revert and re-apply the same edit.
 - **Stop after two failed attempts:** If two consecutive changes fail or oscillate between two errors, stop editing. Report what was tried, the exact error/output, and ask before continuing.
-- **Windows shell safety:** Never redirect with `> nul` / `2> nul` in bash on Windows (creates a literal `nul` file); use `$null` in PowerShell or `/dev/null` in bash.
+- **Windows shell safety:** Never redirect with `> nul` / `2> nul` in bash on Windows (creates a literal `nul` file); use `/dev/null` in bash.
 
 ## Git Hygiene
 
