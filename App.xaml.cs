@@ -87,6 +87,20 @@ public partial class App : Application
             sp.GetRequiredService<SettingsService>().Settings));
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<CpuTempMetricProvider>());
 
+        // Bug reporting / feature suggestions (P7.1)
+        services.AddSingleton<IGitHubIssueService, GitHubIssueService>();
+        services.AddSingleton<FeedbackDialogViewModel>(sp =>
+        {
+            var settings = sp.GetRequiredService<SettingsService>();
+            return new FeedbackDialogViewModel(
+                sp.GetRequiredService<IGitHubIssueService>(),
+                () => new FeedbackDiagnostics(
+                    typeof(FeedbackDialogViewModel).Assembly.GetName().Version?.ToString() ?? "unknown",
+                    Environment.OSVersion.VersionString,
+                    CollectEnabledMetricIds(settings.Settings).ToList()));
+        });
+        services.AddSingleton<FeedbackDialog>();
+
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();
         services.AddSingleton<MainViewModel>();
@@ -160,7 +174,7 @@ public partial class App : Application
     /// <summary>
     /// Collects the metric ids that are enabled in the saved appearance settings.
     /// </summary>
-    private static HashSet<string> CollectEnabledMetricIds(AppSettings settings)
+    internal static HashSet<string> CollectEnabledMetricIds(AppSettings settings)
     {
         var enabled = new HashSet<string>();
         if (settings?.Sections == null)
