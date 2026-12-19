@@ -22,6 +22,7 @@ public partial class OverlayWindow : Window
     private bool _isUpdatingOffsetsFromDrag;
     private Point _dragStartScreenDip;
     private Point _windowStartPos;
+    private EventHandler? _displaySettingsChangedHandler;
 
     public OverlayWindow(OverlayViewModel viewModel, SettingsService settingsService)
     {
@@ -36,6 +37,9 @@ public partial class OverlayWindow : Window
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _settingsService.SettingsChanged += OnSettingsChanged;
         SizeChanged += OnOverlaySizeChanged;
+
+        _displaySettingsChangedHandler = OnDisplaySettingsChanged;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += _displaySettingsChangedHandler;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -130,6 +134,14 @@ public partial class OverlayWindow : Window
         }
     }
 
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        // Display settings changed (monitor plug/unplug or DPI change):
+        // reposition the overlay onto the window's dispatcher once the
+        // layout/DPI settles.
+        this.Dispatcher.BeginInvoke(UpdatePosition);
+    }
+
     private void OnOverlaySizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (!_isDragging)
@@ -177,7 +189,7 @@ public partial class OverlayWindow : Window
 
     private Screen ResolveTargetScreen()
     {
-        string targetDevice = _settingsService.Settings.Monitor?.DeviceName ?? string.Empty;
+        var targetDevice = _settingsService.Settings.Monitor?.DeviceName;
         if (!string.IsNullOrEmpty(targetDevice))
         {
             foreach (Screen screen in Screen.AllScreens)
@@ -187,7 +199,11 @@ public partial class OverlayWindow : Window
             }
         }
 
-        return Screen.PrimaryScreen ?? Screen.AllScreens[0];
+        // The saved monitor is unplugged (or its device name is unknown):
+        // fall back to the primary screen without indexing an empty
+        // collection.
+        return Screen.PrimaryScreen ?? Screen.AllScreens.FirstOrDefault()
+            ?? throw new InvalidOperationException("No screens are available.");
     }
 
     private (double Left, double Top, double Width, double Height) ConvertBoundsToDips(System.Drawing.Rectangle bounds)
@@ -301,6 +317,15 @@ public partial class OverlayWindow : Window
     {
         const int WM_ACTIVATE = 0x0006;
         const int WM_ACTIVATEAPP = 0x001C;
+        const int WM_DPICHANGED = 0x02E0;
+
+        if (msg == WM_DPICHANGED)
+        {
+            // DPI changed: the window's DPI transform changed. Reposition
+            // the overlay onto the window's dispatcher once the layout
+            // and DPI settle.
+            this.Dispatcher.BeginInvoke(UpdatePosition);
+        }
 
         if ((msg == WM_ACTIVATE || msg == WM_ACTIVATEAPP) && !_viewModel.IsPositionUnlocked)
         {
@@ -316,6 +341,12 @@ public partial class OverlayWindow : Window
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _settingsService.SettingsChanged -= OnSettingsChanged;
         SizeChanged -= OnOverlaySizeChanged;
+
+        if (_displaySettingsChangedHandler is not null)
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= _displaySettingsChangedHandler;
+            _displaySettingsChangedHandler = null;
+        }
 
         nint hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero)

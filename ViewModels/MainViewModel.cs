@@ -235,6 +235,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
     private OverlayViewModel? _overlayViewModel;
+    private EventHandler? _displaySettingsChangedHandler;
 
     private static readonly ApplicationTheme[] CachedThemes = Enum.GetValues<ApplicationTheme>();
     private static readonly TargetMode[] CachedTargetModes = Enum.GetValues<TargetMode>();
@@ -335,6 +336,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         BuildSections();
 
         _settingsService.SettingsChanged += OnSettingsChanged;
+
+        _displaySettingsChangedHandler = OnDisplaySettingsChanged;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += _displaySettingsChangedHandler;
     }
 
     /// <summary>Whether all sections are controlled together (master style wins over section and metric styles).</summary>
@@ -1071,6 +1075,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        // Display settings changed (monitor plug/unplug or DPI change):
+        // reload the monitor list and re-sync the selection on the UI
+        // thread.
+        Action reload = () =>
+        {
+            LoadMonitors();
+            SyncSelectedMonitor();
+        };
+
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(reload);
+        }
+        else
+        {
+            reload();
+        }
+    }
+
     private void SyncSelectedMonitor()
     {
         var saved = _settingsService.Settings.Monitor;
@@ -1250,6 +1275,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        if (_displaySettingsChangedHandler is not null)
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= _displaySettingsChangedHandler;
+            _displaySettingsChangedHandler = null;
+        }
         _settingsService.SettingsChanged -= OnSettingsChanged;
         GC.SuppressFinalize(this);
     }
