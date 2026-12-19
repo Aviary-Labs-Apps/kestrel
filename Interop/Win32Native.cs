@@ -583,3 +583,24 @@ public interface IDXGIAdapter3 : IDXGIAdapter2
     int RegisterVideoMemoryBudgetChangeNotificationEvent(nint hEvent, out uint dwCookie);
     void UnregisterVideoMemoryBudgetChangeNotification(uint dwCookie);
 }
+
+// ===================== NVML (NVIDIA) interop declarations =====================
+
+/// <summary>
+/// NVML entry point stubs (Cdecl). Used by NvmlGpuTemperatureBackend after the
+/// library was probed via NativeLibrary.TryLoad.
+/// </summary>
+internal static class NvmlStubs
+{
+    [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int NvmlInit_v2();
+
+    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int NvmlDeviceGetHandleByIndex_v2(uint index, out IntPtr device);
+
+    [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int NvmlDeviceGetTemperature(IntPtr device, int sensorType, out uint temp);
+
+    [DllImport("nvml.dll", EntryPoint = "nvmlShutdown", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int NvmlShutdown();
+}

@@ -73,6 +73,10 @@ public partial class App : Application
         services.AddSingleton<GpuLoadMetricProvider>();
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<GpuLoadMetricProvider>());
 
+        // GPU temperature metric provider (gpu.temp), sampled via NVML when present.
+        services.AddSingleton<GpuTempMetricProvider>();
+        services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<GpuTempMetricProvider>());
+
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();
         services.AddSingleton<MainViewModel>();
