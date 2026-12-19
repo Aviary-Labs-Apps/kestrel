@@ -112,6 +112,7 @@ public sealed class MainViewModelTests
     private sealed class MainViewModelTestHarness : IDisposable
     {
         public required SettingsService SettingsService { get; init; }
+        public required OverlayViewModel OverlayViewModel { get; init; }
         public required MainViewModel ViewModel { get; init; }
         public List<StubMetricProvider> Providers { get; init; }
 
@@ -147,6 +148,7 @@ public sealed class MainViewModelTests
         {
             SettingsPath = settingsPath,
             SettingsService = settingsService,
+            OverlayViewModel = overlayViewModel,
             ViewModel = viewModel,
             Providers = providerList.Cast<StubMetricProvider>().ToList()
         };
@@ -231,6 +233,41 @@ public sealed class MainViewModelTests
             Assert.True(avg.IsEnabled);
             Assert.True(provider.IsEnabled);
             Assert.True(h.SettingsService.Settings.Sections[MetricSectionId.Fps].Metrics[MetricIds.FpsAvg].IsEnabled);
+        });
+    }
+
+    [Fact]
+    public void TogglingMetric_UpdatesOverlayVisibilityAndPersistsWithoutReplacingSections()
+    {
+        RunOnSta(() =>
+        {
+            var cpuProvider = new StubMetricProvider(MetricIds.CpuLoad) { IsEnabled = false };
+            using var h = BuildHarness(providers: cpuProvider);
+            var sectionsBefore = h.ViewModel.Sections;
+            var cpuSectionVm = GetSection(h.ViewModel, MetricSectionId.Cpu);
+            var cpuMetricVm = GetMetric(cpuSectionVm, MetricIds.CpuLoad);
+
+            var overlayCpuSection = h.OverlayViewModel.Sections.First(s => s.SectionId == MetricSectionId.Cpu);
+            var overlayCpuMetric = overlayCpuSection.Metrics.First(m => m.MetricId == MetricIds.CpuLoad);
+
+            Assert.False(overlayCpuMetric.IsVisible);
+            Assert.False(overlayCpuSection.IsVisible);
+
+            // Check metric on: overlay shows it immediately without waiting for a poll tick.
+            cpuMetricVm.IsEnabled = true;
+            Assert.True(overlayCpuMetric.IsVisible);
+            Assert.True(overlayCpuSection.IsVisible);
+            Assert.True(cpuProvider.IsEnabled);
+            Assert.Same(sectionsBefore, h.ViewModel.Sections);
+            Assert.True(new SettingsService(h.SettingsPath).Settings.Sections[MetricSectionId.Cpu].Metrics[MetricIds.CpuLoad].IsEnabled);
+
+            // Uncheck metric: overlay hides the metric and collapses the section immediately.
+            cpuMetricVm.IsEnabled = false;
+            Assert.False(overlayCpuMetric.IsVisible);
+            Assert.False(overlayCpuSection.IsVisible);
+            Assert.False(cpuProvider.IsEnabled);
+            Assert.Same(sectionsBefore, h.ViewModel.Sections);
+            Assert.False(new SettingsService(h.SettingsPath).Settings.Sections[MetricSectionId.Cpu].Metrics[MetricIds.CpuLoad].IsEnabled);
         });
     }
 

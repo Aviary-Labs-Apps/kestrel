@@ -270,6 +270,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, IMetricProvider> _providerByMetricId = new();
     private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
+    private bool _isUpdatingSettings;
     private OverlayViewModel? _overlayViewModel;
     private EventHandler? _displaySettingsChangedHandler;
     private AppearanceStyle? _masterStyleEditorStyle;
@@ -1122,6 +1123,36 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             provider.IsEnabled = enabled;
         }
+
+        // Persist the change and raise SettingsChanged so OverlayViewModel hides
+        // disabled metrics immediately instead of waiting for a telemetry tick
+        // (disabled providers are skipped and never emit PropertyChanged).
+        // Suppress our own OnSettingsChanged handler so the section Expanders
+        // in MainWindow are not rebuilt and collapsed while toggling checkboxes.
+        _isUpdatingSettings = true;
+        try
+        {
+            _settingsService.UpdateProperties(s =>
+            {
+                if (s.Sections == null)
+                {
+                    return;
+                }
+
+                foreach (var section in s.Sections.Values)
+                {
+                    if (section?.Metrics != null && section.Metrics.TryGetValue(metricId, out var config))
+                    {
+                        config.IsEnabled = enabled;
+                        break;
+                    }
+                }
+            });
+        }
+        finally
+        {
+            _isUpdatingSettings = false;
+        }
     }
 
     private void PropagatePollingInterval(int pollIntervalMs)
@@ -1134,6 +1165,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnSettingsChanged(object? sender, EventArgs e)
     {
+        if (_isUpdatingSettings)
+        {
+            return;
+        }
+
         System.Windows.Application.Current?.Dispatcher.BeginInvoke(RefreshAllBindings);
     }
 
