@@ -785,4 +785,237 @@ public sealed class OverlayWindowTests
             }
         });
     }
+
+    // ---------- P7.2 audit helpers ----------
+
+    private static double[] CaptureAnchorInvariants(OverlayWindow window, OverlayAnchor anchor)
+    {
+        double width = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+        double height = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+        double left = window.Left;
+        double top = window.Top;
+        double horizontal = anchor switch
+        {
+            OverlayAnchor.TopCenter or OverlayAnchor.BottomCenter => left + width / 2.0,
+            OverlayAnchor.TopRight or OverlayAnchor.BottomRight => left + width,
+            _ => left
+        };
+        double vertical = anchor switch
+        {
+            OverlayAnchor.BottomLeft or OverlayAnchor.BottomCenter or OverlayAnchor.BottomRight => top + height,
+            _ => top
+        };
+        return [horizontal, vertical];
+    }
+
+    private static void AssertAnchorInvariantsStable(double[] before, double[] after, OverlayAnchor anchor)
+    {
+        Assert.True(Math.Abs(before[0] - after[0]) <= 1.5,
+            $"anchor {anchor}: horizontal invariant drifted {before[0]} -> {after[0]}");
+        Assert.True(Math.Abs(before[1] - after[1]) <= 1.5,
+            $"anchor {anchor}: vertical invariant drifted {before[1]} -> {after[1]}");
+    }
+
+    [Fact]
+    public void MainViewModel_LayoutOrientation_PropagatesLiveToOverlayViewModelAndPanels()
+    {
+        RunOnSta(() =>
+        {
+            var settingsPath = Path.Combine(Path.GetTempPath(), "kestrel_p72_mainvm_" + Guid.NewGuid().ToString("N"));
+            var settingsService = new SettingsService(settingsPath);
+            var engine = new TelemetryEngine(new EmptyScopeFactory());
+            var overlayVm = new OverlayViewModel(settingsService, engine, null);
+            var overlayWindow = new OverlayWindow(overlayVm, settingsService);
+            var startup = new StartupService("kestrel.exe");
+            var mainVm = new MainViewModel(settingsService, overlayWindow, startup, new IMetricProvider[0], null, overlayVm);
+
+            try
+            {
+                overlayWindow.Show();
+                PumpDispatcher(overlayWindow);
+
+                var rootPanel = FindVisualChild<StackPanel>(overlayWindow, sp => sp.Name == "RootItemsPanel");
+                Assert.NotNull(rootPanel);
+                Assert.Equal(Orientation.Horizontal, rootPanel!.Orientation);
+
+                mainVm.LayoutOrientation = OverlayLayoutOrientation.Vertical;
+                PumpDispatcher(overlayWindow);
+
+                // MainViewModel setter -> settings -> OverlayViewModel/sections.
+                Assert.Equal(OverlayLayoutOrientation.Vertical, settingsService.Settings.LayoutOrientation);
+                Assert.Equal(OverlayLayoutOrientation.Vertical, overlayVm.LayoutOrientation);
+                foreach (var section in overlayVm.Sections)
+                {
+                    Assert.Equal(OverlayLayoutOrientation.Vertical, section.LayoutOrientation);
+                    Assert.Equal(Orientation.Vertical, section.PanelOrientation);
+                }
+
+                // OverlayWindow panels flip with the new orientation.
+                var rootPanelAfter = FindVisualChild<StackPanel>(overlayWindow, sp => sp.Name == "RootItemsPanel");
+                Assert.NotNull(rootPanelAfter);
+                Assert.Equal(Orientation.Vertical, rootPanelAfter!.Orientation);
+
+                var sectionPanels = FindVisualChildren<StackPanel>(rootPanelAfter)
+                    .Where(sp => sp.Name == "SectionContainerPanel")
+                    .ToList();
+                Assert.NotEmpty(sectionPanels);
+                Assert.All(sectionPanels, sp => Assert.Equal(Orientation.Vertical, sp.Orientation));
+
+                var metricsPanels = FindVisualChildren<StackPanel>(rootPanelAfter)
+                    .Where(sp => sp.Name == "SectionMetricsPanel")
+                    .ToList();
+                Assert.NotEmpty(metricsPanels);
+                Assert.All(metricsPanels, sp => Assert.Equal(Orientation.Vertical, sp.Orientation));
+            }
+            finally
+            {
+                overlayWindow.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void OrientationSwitch_KeepsAllSixAnchorsAligned()
+    {
+        RunOnSta(() =>
+        {
+            foreach (OverlayAnchor anchor in Enum.GetValues<OverlayAnchor>())
+            {
+                var settingsPath = Path.Combine(Path.GetTempPath(), "kestrel_p72_anchor_" + Guid.NewGuid().ToString("N"));
+                var settingsService = new SettingsService(settingsPath);
+                var engine = new TelemetryEngine(new EmptyScopeFactory());
+                var overlayVm = new OverlayViewModel(settingsService, engine, null);
+                var window = new OverlayWindow(overlayVm, settingsService);
+                try
+                {
+                    // Enable extra metrics so the layout size differs between orientations.
+                    settingsService.UpdateProperties(s =>
+                    {
+                        s.Anchor = anchor;
+                        var fps = s.Sections[MetricSectionId.Fps];
+                        fps.Metrics[MetricIds.FpsMax].IsEnabled = true;
+                        fps.Metrics[MetricIds.FpsLow1].IsEnabled = true;
+                        s.Sections[MetricSectionId.Cpu].Metrics[MetricIds.CpuLoad].IsEnabled = true;
+                    });
+                    window.Show();
+                    PumpDispatcher(window);
+
+                    var before = CaptureAnchorInvariants(window, anchor);
+                    double beforeWidth = window.ActualWidth;
+                    double beforeHeight = window.ActualHeight;
+                    overlayVm.LayoutOrientation = OverlayLayoutOrientation.Vertical;
+                    PumpDispatcher(window);
+                    var after = CaptureAnchorInvariants(window, anchor);
+                    AssertAnchorInvariantsStable(before, after, anchor);
+                    Assert.True(window.ActualWidth != beforeWidth || window.ActualHeight != beforeHeight,
+                        $"anchor {anchor}: window size did not change after switching to Vertical (before {beforeWidth}x{beforeHeight}, after {window.ActualWidth}x{window.ActualHeight})");
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void FrametimeSparkline_AlignsCleanly_InBothOrientations()
+    {
+        RunOnSta(() =>
+        {
+            var frameSource = new FakeFrameTelemetrySource
+            {
+                CurrentSnapshot = new FrameTelemetrySnapshot
+                {
+                    AverageFps = 60,
+                    MaxFps = 90,
+                    OnePercentLowFps = 50,
+                    PointOnePercentLowFps = 40,
+                    AverageFrameTimeMs = 16.6,
+                    RecentFrameTimesMs = new List<double> { 10.0, 25.0, 50.0 },
+                    HasData = true
+                }
+            };
+
+            foreach (OverlayLayoutOrientation orientation in new[] { OverlayLayoutOrientation.Horizontal, OverlayLayoutOrientation.Vertical })
+            {
+                var settingsPath = Path.Combine(Path.GetTempPath(), "kestrel_p72_sparkline_" + Guid.NewGuid().ToString("N"));
+                var settingsService = new SettingsService(settingsPath);
+                var engine = new TelemetryEngine(new EmptyScopeFactory());
+                var overlayVm = new OverlayViewModel(settingsService, engine, frameSource);
+                overlayVm.LayoutOrientation = orientation;
+                overlayVm.ShowFrametimeSparkline = true;
+                var window = new OverlayWindow(overlayVm, settingsService);
+                try
+                {
+                    window.Show();
+                    PumpDispatcher(window);
+
+                    var polyline = FindVisualChild<Polyline>(window);
+                    Assert.NotNull(polyline);
+                    var border = VisualTreeHelper.GetParent(polyline!) as Border;
+                    Assert.NotNull(border);
+                    // The sparkline polyline keeps its fixed 64x18 viewport (no stretching/clipping).
+                    Assert.Equal(18.0, polyline!.ActualHeight, 1);
+                    Assert.InRange(polyline.ActualWidth, 63.0, 65.0);
+                    // The sparkline border stays within the overlay window bounds.
+                    Assert.True(border!.ActualWidth <= window.ActualWidth + 0.01,
+                        $"border width {border.ActualWidth} exceeds window width {window.ActualWidth}");
+                    Assert.True(border.ActualHeight <= window.ActualHeight + 0.01,
+                        $"border height {border.ActualHeight} exceeds window height {window.ActualHeight}");
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void VerticalLayout_MultipleSections_UnlockBorderMatchesOverlay_AndPillsKeepMarginTwo()
+    {
+        RunOnSta(() =>
+        {
+            var settingsPath = Path.Combine(Path.GetTempPath(), "kestrel_p72_unlockborder_" + Guid.NewGuid().ToString("N"));
+            var settingsService = new SettingsService(settingsPath);
+            var engine = new TelemetryEngine(new EmptyScopeFactory());
+            var overlayVm = new OverlayViewModel(settingsService, engine, null);
+            // Enable several metrics so multiple pills are visible in vertical mode.
+            settingsService.UpdateProperties(s =>
+            {
+                var fps = s.Sections[MetricSectionId.Fps];
+                fps.Metrics[MetricIds.FpsMax].IsEnabled = true;
+                fps.Metrics[MetricIds.FpsLow1].IsEnabled = true;
+                s.Sections[MetricSectionId.Cpu].Metrics[MetricIds.CpuLoad].IsEnabled = true;
+            });
+            overlayVm.LayoutOrientation = OverlayLayoutOrientation.Vertical;
+            var window = new OverlayWindow(overlayVm, settingsService);
+            try
+            {
+                window.Show();
+                PumpDispatcher(window);
+
+                var unlockBorder = FindVisualChild<Border>(window, b => b.Name == "UnlockBorder");
+                Assert.NotNull(unlockBorder);
+
+                // Lock mode: border hidden; unlock: visible and sized to the overlay.
+                Assert.Equal(Visibility.Hidden, unlockBorder!.Visibility);
+                overlayVm.IsPositionUnlocked = true;
+                PumpDispatcher(window);
+                Assert.Equal(Visibility.Visible, unlockBorder.Visibility);
+                Assert.InRange(unlockBorder.ActualWidth, window.ActualWidth - 1.0, window.ActualWidth + 1.0);
+                Assert.InRange(unlockBorder.ActualHeight, window.ActualHeight - 1.0, window.ActualHeight + 1.0);
+
+                // Metric pills keep Margin="2".
+                var pill = FindVisualChildren<Border>(window).FirstOrDefault(b => b.DataContext is OverlayMetricItemViewModel);
+                Assert.NotNull(pill);
+                Assert.Equal(new Thickness(2), pill!.Margin);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
 }

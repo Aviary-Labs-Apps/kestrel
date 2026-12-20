@@ -31,14 +31,15 @@
                 <!-- Feedback trigger -->
                 <Button Content="Report a Bug or Suggest a Feature" Command="{Binding OpenFeedbackCommand}" Margin="0,0,0,10" />
 
+                <!-- Overlay layout orientation selector (Horizontal / Vertical stacking) -->
+                <TextBlock Text="Overlay Layout:" Margin="0,0,0,4" />
+                <ComboBox ItemsSource="{Binding LayoutOrientations}" SelectedItem="{Binding LayoutOrientation}" Margin="0,0,0,10" />
+
                 <!-- Master Appearance -->
                 <Expander Header="Master Appearance" IsExpanded="False" Margin="0,0,0,10">
                     <StackPanel Margin="4">
                         <CheckBox Content="Control All Sections Together" IsChecked="{Binding ControlAllSectionsTogether}" Margin="0,0,0,6" />
                         <controls:StyleAppearanceEditor DataContext="{Binding MasterStyleEditor}" />
-
-                        <TextBlock Text="Layout Orientation" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding LayoutOrientations}" SelectedItem="{Binding LayoutOrientation}" Margin="0,0,0,10" />
 
                         <TextBlock Text="Padding (0–32 px)" Margin="0,0,0,4" />
                         <TextBox Text="{Binding Padding, UpdateSourceTrigger=LostFocus}" />

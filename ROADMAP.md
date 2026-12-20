@@ -30,7 +30,7 @@ flowchart LR
 | **Phase 4** | Hardware Metric Providers (CPU, GPU, VRAM + System RAM) | Implemented — Undergoing Testing |
 | **Phase 5** | Smart Overlay Ergonomics & Benchmarking | Implemented — Undergoing Testing |
 | **Phase 6** | Display Resilience & Presets | Implemented — Undergoing Testing |
-| **Phase 7** | UI Refactor, Overlay Layout & In-App Bug Reporting | Planned |
+| **Phase 7** | UI Refactor, Overlay Layout & In-App Bug Reporting | In Progress |
 
 ### Three-Level Appearance & Threshold Cascade
 Settings resolve uniformly through one pure helper (`MetricStyleResolver`) with no per-metric `if/else` sprawl:
@@ -286,11 +286,12 @@ Implement one provider at a time behind [IMetricProvider](Core/Interfaces/IMetri
 
 ---
 
-## Phase 7 — UI Refactor, Overlay Layout & In-App Bug Reporting _(Planned)_
+## Phase 7 — UI Refactor, Overlay Layout & In-App Bug Reporting _(In Progress)_
 
 Improve settings usability, confirm/expand overlay stacking options, and add direct GitHub issue submission from inside Kestrel.
 
-### Task P7.1 — In-App Bug Reporting & Feature Suggestions (Octokit)
+### Task P7.1 — In-App Bug Reporting & Feature Suggestions (Cloudflare Worker Relay)
+- **Status:** Implemented — Undergoing Testing *(originally scoped for `Octokit`; switched on `feat/P7.1-feedback-relay` to a zero-dependency Cloudflare Worker relay + repo-scoped GitHub App in `relay/worker.js`, removing `Octokit` from `Kestrel.csproj`, with pre-filled `issues/new` URL fallback)*
 - **Goal:** Add clickable text or an icon in the settings window that opens a modal allowing users to report a bug or suggest a feature and automatically create a GitHub Issue in this repository via `Octokit`.
 - **Files:** [Kestrel.csproj](Kestrel.csproj) (add `Octokit`), `[NEW] Services/GitHubIssueService.cs`, `[NEW] ViewModels/FeedbackDialogViewModel.cs`, `[NEW] Views/FeedbackDialog.xaml(.cs)`, [Views/MainWindow.xaml](Views/MainWindow.xaml), `[NEW] tests/Kestrel.Tests/FeedbackDialogTests.cs`.
 - **Scope:**
@@ -301,8 +302,9 @@ Improve settings usability, confirm/expand overlay stacking options, and add dir
 - **Verify:** Unit tests with a fake submission service covering input validation, label mapping, success/failure states, and metadata opt-in; `dotnet build` and `dotnet test`.
 
 ### Task P7.2 — Customizable Overlay Layout (Horizontal / Vertical Stacking)
+- **Status:** Completed *(audited the existing P3.2 global `OverlayLayoutOrientation` Horizontal/Vertical implementation across all six anchors and multi-metric combinations; surfaced the orientation selector prominently in `Views/MainWindow.xaml` with a clear `Overlay Layout:` label; added MainViewModel propagation, anchor re-anchoring, sparkline, and UnlockBorder/pill margin tests in `tests/Kestrel.Tests/OverlayWindowTests.cs`)*
 - **Goal:** Let users choose between horizontal alignment and vertical stacking as more metrics are enabled.
-- **Current status note:** Global `OverlayLayoutOrientation` (`Horizontal` / `Vertical`) is already implemented from `P3.2` (in `AppSettings`, `OverlayViewModel`, `OverlayWindow.xaml`, and `MainWindow.xaml` under **Master Appearance**).
+- **Current status note:** Global `OverlayLayoutOrientation` (`Horizontal` / `Vertical`) is already implemented from `P3.2` (in `AppSettings`, `OverlayViewModel`, `OverlayWindow.xaml`, and `MainWindow.xaml`; the orientation selector is surfaced prominently at the top of the settings content as `Overlay Layout:`).
 - **Scope:**
   - Verify the existing `Horizontal` / `Vertical` toggle during Phase 1–6 testing across all six anchors, multi-metric combinations, and the frametime sparkline.
   - Surface the orientation control prominently in the refactored tabbed UI (`P7.3`) so it is immediately discoverable.
