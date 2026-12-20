@@ -28,9 +28,6 @@
         <ScrollViewer Grid.Row="1" Padding="20,12,20,20">
             <StackPanel>
 
-                <!-- Feedback trigger -->
-                <Button Content="Report a Bug or Suggest a Feature" Command="{Binding OpenFeedbackCommand}" Margin="0,0,0,10" />
-
                 <!-- Overlay layout orientation selector (Horizontal / Vertical stacking) -->
                 <TextBlock Text="Overlay Layout:" Margin="0,0,0,4" />
                 <ComboBox ItemsSource="{Binding LayoutOrientations}" SelectedItem="{Binding LayoutOrientation}" Margin="0,0,0,10" />
@@ -185,6 +182,15 @@
                         <Button Content="Import JSON" Command="{Binding ImportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
                     </StackPanel>
                 </Expander>
+
+                <!-- Feedback trigger (clickable text at the bottom) -->
+                <TextBlock
+                    x:Name="FeedbackTriggerText"
+                    Text="Report a Bug or Suggest a Feature"
+                    Margin="0,0,0,10"
+                    Cursor="Hand"
+                    TextDecorations="Underline"
+                    MouseLeftButtonUp="OnFeedbackTriggerMouseUp" />
 
             </StackPanel>
         </ScrollViewer>

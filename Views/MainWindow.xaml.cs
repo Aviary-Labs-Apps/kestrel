@@ -2,6 +2,7 @@ namespace Kestrel.Views;
 
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Kestrel.Core.Models;
 using Kestrel.Services;
 using Kestrel.ViewModels;
@@ -23,6 +24,16 @@ public partial class MainWindow : FluentWindow
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         DataContext = _viewModel;
         InitializeComponent();
+    }
+
+    private void OnFeedbackTriggerMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        // The feedback trigger is clickable text (not a button); forward the
+        // click to the view model's open-feedback command.
+        if (_viewModel.OpenFeedbackCommand.CanExecute(null))
+        {
+            _viewModel.OpenFeedbackCommand.Execute(null);
+        }
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
