@@ -28,10 +28,6 @@
         <ScrollViewer Grid.Row="1" Padding="20,12,20,20">
             <StackPanel>
 
-                <!-- Overlay layout orientation selector (Horizontal / Vertical stacking) -->
-                <TextBlock Text="Overlay Layout:" Margin="0,0,0,4" />
-                <ComboBox ItemsSource="{Binding LayoutOrientations}" SelectedItem="{Binding LayoutOrientation}" Margin="0,0,0,10" />
-
                 <!-- Master Appearance -->
                 <Expander Header="Master Appearance" IsExpanded="False" Margin="0,0,0,10">
                     <StackPanel Margin="4">
@@ -44,6 +40,9 @@
                         <TextBox Text="{Binding FontSize, UpdateSourceTrigger=LostFocus}" />
                         <TextBlock Text="Font Weight" Margin="0,0,0,4" />
                         <ComboBox ItemsSource="{Binding FontWeights}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedFontWeight}" />
+
+                        <TextBlock Text="Overlay Layout" Margin="0,8,0,4" />
+                        <ComboBox ItemsSource="{Binding LayoutOrientations}" SelectedItem="{Binding LayoutOrientation}" Margin="0,0,0,6" />
 
                         <Button Content="Reset Session Max" Command="{Binding ResetSessionMaxCommand}" Margin="0,10,0,10" HorizontalAlignment="Left" />
                         <TextBlock Text="Polling Rate" Margin="0,0,0,4" />

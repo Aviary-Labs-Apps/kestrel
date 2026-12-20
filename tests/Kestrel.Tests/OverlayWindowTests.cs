@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Polyline = System.Windows.Shapes.Polyline;
@@ -188,7 +189,7 @@ public sealed class OverlayWindowTests
     private static OverlayMetricItemViewModel GetMetric(OverlaySectionViewModel section, string metricId)
         => section.Metrics.First(m => m.MetricId == metricId);
 
-    private static void PumpDispatcher(OverlayWindow window)
+    private static void PumpDispatcher(Window window)
     {
         window.UpdateLayout();
         var frame = new DispatcherFrame();
@@ -967,6 +968,173 @@ public sealed class OverlayWindowTests
                 finally
                 {
                     window.Close();
+                }
+            }
+        });
+    }
+
+    private static bool IsVisualDescendantOf(DependencyObject ancestor, DependencyObject candidate)
+    {
+        DependencyObject? current = candidate;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, ancestor))
+            {
+                return true;
+            }
+
+            current = VisualTreeHelper.GetParent(current) ?? LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+
+    [Fact]
+    public void MainWindow_LayoutOrientationDropdown_LivesInMasterAppearance_PopulatesOptions_AndPropagatesSelection()
+    {
+        RunOnSta(() =>
+        {
+            var settingsPath = Path.Combine(Path.GetTempPath(), "kestrel_kes7_dropdown_" + Guid.NewGuid().ToString("N"));
+            var settingsService = new SettingsService(settingsPath);
+            var engine = new TelemetryEngine(new EmptyScopeFactory());
+            var overlayVm = new OverlayViewModel(settingsService, engine, null);
+            var overlayWindow = new OverlayWindow(overlayVm, settingsService);
+            var startup = new StartupService("kestrel.exe");
+            var mainVm = new MainViewModel(settingsService, overlayWindow, startup, Array.Empty<IMetricProvider>(), null, overlayVm);
+            var mainWindow = new MainWindow(mainVm, settingsService);
+            mainWindow.Resources.MergedDictionaries.Add(new ThemesDictionary
+            {
+                Theme = Wpf.Ui.Appearance.ApplicationTheme.Dark
+            });
+            mainWindow.Resources.MergedDictionaries.Add(new ControlsDictionary());
+
+            try
+            {
+                overlayWindow.Show();
+                mainWindow.Show();
+                PumpDispatcher(overlayWindow);
+                PumpDispatcher(mainWindow);
+
+                var masterExpander = FindVisualChild<Expander>(
+                    mainWindow,
+                    e => string.Equals(e.Header as string, "Master Appearance", StringComparison.Ordinal));
+                Assert.NotNull(masterExpander);
+                Assert.False(masterExpander!.IsExpanded);
+
+                // Nothing labelled "Overlay Layout" or bound to LayoutOrientations may live outside Master Appearance.
+                var labelsBeforeExpand = FindVisualChildren<TextBlock>(mainWindow)
+                    .Where(tb => tb.Text.Contains("Overlay Layout", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                Assert.All(labelsBeforeExpand, tb => Assert.True(IsVisualDescendantOf(masterExpander, tb)));
+
+                var combosBeforeExpand = FindVisualChildren<ComboBox>(mainWindow)
+                    .Where(cb => string.Equals(
+                        BindingOperations.GetBinding(cb, ItemsControl.ItemsSourceProperty)?.Path.Path,
+                        nameof(MainViewModel.LayoutOrientations),
+                        StringComparison.Ordinal))
+                    .ToList();
+                Assert.All(combosBeforeExpand, cb => Assert.True(IsVisualDescendantOf(masterExpander, cb)));
+
+                // Expand Master Appearance and verify the dropdown is populated and wired up.
+                masterExpander.IsExpanded = true;
+                PumpDispatcher(mainWindow);
+
+                var labels = FindVisualChildren<TextBlock>(mainWindow)
+                    .Where(tb => tb.Text.Contains("Overlay Layout", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                var label = Assert.Single(labels);
+                Assert.True(IsVisualDescendantOf(masterExpander, label));
+
+                var combos = FindVisualChildren<ComboBox>(mainWindow)
+                    .Where(cb => string.Equals(
+                        BindingOperations.GetBinding(cb, ItemsControl.ItemsSourceProperty)?.Path.Path,
+                        nameof(MainViewModel.LayoutOrientations),
+                        StringComparison.Ordinal))
+                    .ToList();
+                var combo = Assert.Single(combos);
+                Assert.True(IsVisualDescendantOf(masterExpander, combo));
+
+                Assert.Equal(2, combo.Items.Count);
+                Assert.Contains(OverlayLayoutOrientation.Horizontal, combo.Items.Cast<object>());
+                Assert.Contains(OverlayLayoutOrientation.Vertical, combo.Items.Cast<object>());
+                Assert.Equal(OverlayLayoutOrientation.Horizontal, combo.SelectedItem);
+
+                // Select Vertical via the ComboBox and confirm live propagation + persistence.
+                combo.SelectedItem = OverlayLayoutOrientation.Vertical;
+                PumpDispatcher(mainWindow);
+                PumpDispatcher(overlayWindow);
+
+                Assert.Equal(OverlayLayoutOrientation.Vertical, mainVm.LayoutOrientation);
+                Assert.Equal(OverlayLayoutOrientation.Vertical, settingsService.Settings.LayoutOrientation);
+                Assert.Equal(OverlayLayoutOrientation.Vertical, new SettingsService(settingsPath).Settings.LayoutOrientation);
+                Assert.Equal(OverlayLayoutOrientation.Vertical, overlayVm.LayoutOrientation);
+                Assert.Equal(Orientation.Vertical, overlayVm.PanelOrientation);
+                Assert.All(overlayVm.Sections, section =>
+                {
+                    Assert.Equal(OverlayLayoutOrientation.Vertical, section.LayoutOrientation);
+                    Assert.Equal(Orientation.Vertical, section.PanelOrientation);
+                });
+
+                var rootPanelVertical = FindVisualChild<StackPanel>(overlayWindow, sp => sp.Name == "RootItemsPanel");
+                Assert.NotNull(rootPanelVertical);
+                Assert.Equal(Orientation.Vertical, rootPanelVertical!.Orientation);
+
+                var sectionPanelsVertical = FindVisualChildren<StackPanel>(rootPanelVertical)
+                    .Where(sp => sp.Name == "SectionContainerPanel")
+                    .ToList();
+                Assert.NotEmpty(sectionPanelsVertical);
+                Assert.All(sectionPanelsVertical, sp => Assert.Equal(Orientation.Vertical, sp.Orientation));
+
+                var metricsPanelsVertical = FindVisualChildren<StackPanel>(rootPanelVertical)
+                    .Where(sp => sp.Name == "SectionMetricsPanel")
+                    .ToList();
+                Assert.NotEmpty(metricsPanelsVertical);
+                Assert.All(metricsPanelsVertical, sp => Assert.Equal(Orientation.Vertical, sp.Orientation));
+
+                // Switch back to Horizontal and confirm everything restores.
+                combo.SelectedItem = OverlayLayoutOrientation.Horizontal;
+                PumpDispatcher(mainWindow);
+                PumpDispatcher(overlayWindow);
+
+                Assert.Equal(OverlayLayoutOrientation.Horizontal, mainVm.LayoutOrientation);
+                Assert.Equal(OverlayLayoutOrientation.Horizontal, settingsService.Settings.LayoutOrientation);
+                Assert.Equal(OverlayLayoutOrientation.Horizontal, new SettingsService(settingsPath).Settings.LayoutOrientation);
+                Assert.Equal(OverlayLayoutOrientation.Horizontal, overlayVm.LayoutOrientation);
+                Assert.Equal(Orientation.Horizontal, overlayVm.PanelOrientation);
+                Assert.All(overlayVm.Sections, section =>
+                {
+                    Assert.Equal(OverlayLayoutOrientation.Horizontal, section.LayoutOrientation);
+                    Assert.Equal(Orientation.Horizontal, section.PanelOrientation);
+                });
+
+                var rootPanelHorizontal = FindVisualChild<StackPanel>(overlayWindow, sp => sp.Name == "RootItemsPanel");
+                Assert.NotNull(rootPanelHorizontal);
+                Assert.Equal(Orientation.Horizontal, rootPanelHorizontal!.Orientation);
+
+                var sectionPanelsHorizontal = FindVisualChildren<StackPanel>(rootPanelHorizontal)
+                    .Where(sp => sp.Name == "SectionContainerPanel")
+                    .ToList();
+                Assert.NotEmpty(sectionPanelsHorizontal);
+                Assert.All(sectionPanelsHorizontal, sp => Assert.Equal(Orientation.Horizontal, sp.Orientation));
+
+                var metricsPanelsHorizontal = FindVisualChildren<StackPanel>(rootPanelHorizontal)
+                    .Where(sp => sp.Name == "SectionMetricsPanel")
+                    .ToList();
+                Assert.NotEmpty(metricsPanelsHorizontal);
+                Assert.All(metricsPanelsHorizontal, sp => Assert.Equal(Orientation.Horizontal, sp.Orientation));
+            }
+            finally
+            {
+                mainWindow.AllowForceClose = true;
+                if (mainWindow.IsVisible)
+                {
+                    mainWindow.Close();
+                }
+
+                overlayWindow.Close();
+                if (File.Exists(settingsPath))
+                {
+                    File.Delete(settingsPath);
                 }
             }
         });

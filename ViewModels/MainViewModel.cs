@@ -330,6 +330,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OverlayPreset.EsportsFpsLows,
         OverlayPreset.FullHardwareHud
     ];
+    private static readonly OverlayLayoutOrientation[] CachedLayoutOrientations =
+        [OverlayLayoutOrientation.Horizontal, OverlayLayoutOrientation.Vertical];
 
     public event Action<ApplicationTheme>? ThemeChanged;
     public event Action? HotkeyChanged;
@@ -451,8 +453,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public static readonly OverlayLayoutOrientation[] LayoutOrientations =
-        [OverlayLayoutOrientation.Horizontal, OverlayLayoutOrientation.Vertical];
+    /// <summary>Available overlay layout orientation options.</summary>
+    public IReadOnlyList<OverlayLayoutOrientation> LayoutOrientations => CachedLayoutOrientations;
 
     /// <summary>Polling interval in milliseconds (250, 500, or 1000).</summary>
     public int PollingIntervalMs
