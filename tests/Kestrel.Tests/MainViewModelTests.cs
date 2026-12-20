@@ -15,7 +15,9 @@ using Kestrel.Metrics;
 using Kestrel.Services;
 using Kestrel.ViewModels;
 using Kestrel.Views;
+using Kestrel.Views.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using Wpf.Ui.Markup;
 using Xunit;
 
 public sealed class MainViewModelTests
@@ -286,6 +288,111 @@ public sealed class MainViewModelTests
             finally
             {
                 window.Close();
+            }
+        });
+    }
+
+    private static void PumpDispatcher(Window window)
+    {
+        window.UpdateLayout();
+        var frame = new DispatcherFrame();
+        Dispatcher.CurrentDispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            new Action(() => frame.Continue = false));
+        Dispatcher.PushFrame(frame);
+        window.UpdateLayout();
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T typed)
+            {
+                yield return typed;
+            }
+
+            foreach (T descendant in FindVisualChildren<T>(child))
+            {
+                yield return descendant;
+            }
+        }
+    }
+
+    [Fact]
+    public void MainWindow_SectionExpanders_RenderMetricRowsWithoutNestedExpanders()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            var window = new MainWindow(h.ViewModel, h.SettingsService);
+            window.Resources.MergedDictionaries.Add(new ThemesDictionary
+            {
+                Theme = Wpf.Ui.Appearance.ApplicationTheme.Dark
+            });
+            window.Resources.MergedDictionaries.Add(new ControlsDictionary());
+
+            try
+            {
+                window.Show();
+                PumpDispatcher(window);
+
+                var expectedTitles = new[] { "FPS", "CPU", "GPU", "Memory (VRAM + RAM)" };
+                Assert.Equal(expectedTitles, h.ViewModel.Sections.Select(s => s.Title));
+
+                var sectionExpanders = FindVisualChildren<Expander>(window)
+                    .Where(e => e.DataContext is SectionSettingsItemViewModel)
+                    .ToList();
+                Assert.Equal(expectedTitles.Length, sectionExpanders.Count);
+
+                foreach (var section in h.ViewModel.Sections)
+                {
+                    var sectionExpander = Assert.Single(sectionExpanders, e => ReferenceEquals(e.DataContext, section));
+                    Assert.Equal(section.Title, sectionExpander.Header);
+
+                    sectionExpander.IsExpanded = true;
+                    PumpDispatcher(window);
+
+                    // No nested Expander may exist anywhere inside the section (including metric rows).
+                    Assert.Empty(FindVisualChildren<Expander>(sectionExpander));
+
+                    // Section-level controls remain intact.
+                    Assert.Contains(
+                        FindVisualChildren<CheckBox>(sectionExpander),
+                        cb => string.Equals(cb.Content as string, "Control Entire Section Together", StringComparison.Ordinal));
+                    Assert.Contains(
+                        FindVisualChildren<StyleAppearanceEditor>(sectionExpander),
+                        editor => ReferenceEquals(editor.DataContext, section.SectionStyleEditor));
+
+                    var metricsItemsControl = Assert.Single(
+                        FindVisualChildren<ItemsControl>(sectionExpander),
+                        ic => ReferenceEquals(ic.ItemsSource, section.Metrics));
+
+                    foreach (var metric in section.Metrics)
+                    {
+                        var container = metricsItemsControl.ItemContainerGenerator.ContainerFromItem(metric) as DependencyObject;
+                        Assert.NotNull(container);
+                        Assert.IsNotType<Expander>(container);
+                        Assert.Empty(FindVisualChildren<Expander>(container!));
+
+                        var rowCheckBoxes = FindVisualChildren<CheckBox>(container!).ToList();
+                        Assert.Equal(2, rowCheckBoxes.Count);
+                        Assert.Single(rowCheckBoxes, cb => string.Equals(cb.Content as string, metric.DisplayName, StringComparison.Ordinal));
+                        Assert.Single(rowCheckBoxes, cb => string.Equals(cb.Content as string, "Show Label", StringComparison.Ordinal));
+                    }
+                }
+            }
+            finally
+            {
+                window.AllowForceClose = true;
+                if (window.IsVisible)
+                {
+                    window.Close();
+                }
+
+                h.ViewModel.Dispose();
             }
         });
     }
