@@ -166,6 +166,17 @@
                                 <CheckBox Content="Unlock Position (Drag to Move, Esc to Lock)" IsChecked="{Binding IsPositionUnlocked}" Margin="0,4,0,0" />
                             </StackPanel>
                         </Border>
+
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Window Behavior &amp; Reset" Style="{StaticResource SectionHeadingStyle}" />
+
+                                <TextBlock Text="Close Window Action" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox Width="220" HorizontalAlignment="Left" ItemsSource="{Binding CloseWindowActions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,14" />
+
+                                <Button Content="Reset All Settings" Command="{Binding ResetToDefaultsCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -317,17 +328,6 @@
                                     Text="{Binding LastBenchmarkSummaryText, TargetNullValue='No benchmark captured yet.'}"
                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                     TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
-
-                        <Border Style="{StaticResource SettingsCardStyle}">
-                            <StackPanel>
-                                <TextBlock Text="Window Behavior &amp; Reset" Style="{StaticResource SectionHeadingStyle}" />
-
-                                <TextBlock Text="Close Window Action" Style="{StaticResource FieldLabelStyle}" />
-                                <ComboBox Width="220" HorizontalAlignment="Left" ItemsSource="{Binding CloseWindowActions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,14" />
-
-                                <Button Content="Reset All Settings" Command="{Binding ResetToDefaultsCommand}" HorizontalAlignment="Left" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
