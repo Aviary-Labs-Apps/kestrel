@@ -14,181 +14,341 @@
     WindowBackdropType="Mica"
     ExtendsContentIntoTitleBar="True">
 
+    <ui:FluentWindow.Resources>
+        <Style x:Key="SettingsCardStyle" TargetType="{x:Type Border}">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="16" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+
+        <Style x:Key="SectionHeadingStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+
+        <Style x:Key="FieldLabelStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+
+        <Style x:Key="StatusMessageStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,8,0,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding StatusMessage}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StatusMessage}" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <DataTemplate x:Key="SectionTabContentTemplate" DataType="{x:Type vm:SectionSettingsItemViewModel}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
+                <StackPanel>
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <CheckBox Content="Control Entire Section Together" IsChecked="{Binding ControlSectionTogether}" Margin="0,0,0,8" />
+                            <controls:StyleAppearanceEditor DataContext="{Binding SectionStyleEditor}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Visible Metrics" Style="{StaticResource SectionHeadingStyle}" />
+                            <ItemsControl ItemsSource="{Binding Metrics}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:MetricSettingsItemViewModel}">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                            <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled}" Margin="0,0,16,0" MinWidth="130" />
+                                            <CheckBox Content="Show Label" IsChecked="{Binding ShowLabel}" Margin="0,0,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- CPU temperature opt-in controls (visible only in the CPU section) -->
+                    <StackPanel Visibility="{Binding CpuTempControlsVisibility}" Margin="0,0,0,4">
+                        <CheckBox Content="Enable CPU Temperature Sensor (Experimental)" IsChecked="{Binding EnableCpuTemperatureSensor}" Margin="0,0,0,8" />
+                        <ui:InfoBar Severity="Warning" IsOpen="True" Message="OS thermal zones are unavailable on some motherboards. Third-party kernel CPU sensor drivers can be flagged or blocked by kernel anti-cheats." />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+    </ui:FluentWindow.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <ui:TitleBar
             Grid.Row="0"
             Title="Kestrel" />
 
-        <!-- Main Content -->
-        <ScrollViewer Grid.Row="1" Padding="20,12,20,20">
-            <StackPanel>
+        <!-- Tabbed Settings Content -->
+        <TabControl
+            x:Name="SettingsTabControl"
+            Grid.Row="1"
+            Margin="16,8,16,0"
+            SelectedIndex="0">
 
-                <!-- Master Appearance -->
-                <Expander Header="Master Appearance" IsExpanded="False" Margin="0,0,0,10">
-                    <StackPanel Margin="4">
-                        <CheckBox Content="Control All Sections Together" IsChecked="{Binding ControlAllSectionsTogether}" Margin="0,0,0,6" />
-                        <controls:StyleAppearanceEditor DataContext="{Binding MasterStyleEditor}" />
+            <!-- General Tab -->
+            <TabItem Header="General">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
+                    <StackPanel>
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="General &amp; Capture" Style="{StaticResource SectionHeadingStyle}" />
 
-                        <TextBlock Text="Padding (0–32 px)" Margin="0,0,0,4" />
-                        <TextBox Text="{Binding Padding, UpdateSourceTrigger=LostFocus}" />
-                        <TextBlock Text="Font Size (12–48 pt)" Margin="0,0,0,4" />
-                        <TextBox Text="{Binding FontSize, UpdateSourceTrigger=LostFocus}" />
-                        <TextBlock Text="Font Weight" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding FontWeights}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedFontWeight}" />
+                                <TextBlock Text="Theme" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" Margin="0,0,0,10" />
 
-                        <TextBlock Text="Overlay Layout" Margin="0,8,0,4" />
-                        <ComboBox ItemsSource="{Binding LayoutOrientations}" SelectedItem="{Binding LayoutOrientation}" Margin="0,0,0,6" />
+                                <TextBlock Text="Target Mode" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding TargetModes}" SelectedItem="{Binding SelectedTargetMode}" Margin="0,0,0,10" />
 
-                        <Button Content="Reset Session Max" Command="{Binding ResetSessionMaxCommand}" Margin="0,10,0,10" HorizontalAlignment="Left" />
-                        <TextBlock Text="Polling Rate" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding PollingIntervals}" SelectedItem="{Binding PollingIntervalMs}" />
-                    </StackPanel>
-                </Expander>
+                                <TextBlock Text="Target Application (Manual Mode)" Style="{StaticResource FieldLabelStyle}" />
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox
+                                        Grid.Column="0"
+                                        ItemsSource="{Binding AvailableProcesses}"
+                                        SelectedItem="{Binding SelectedProcess}"
+                                        DisplayMemberPath="WindowTitle"
+                                        IsEnabled="{Binding IsManualTargetMode}" />
+                                    <Button
+                                        Grid.Column="1"
+                                        Content="Refresh"
+                                        Command="{Binding RefreshProcessesCommand}"
+                                        Margin="8,0,0,0" />
+                                </Grid>
 
-                <!-- Sectioned metric sections (FPS, CPU, GPU, Memory) -->
-                <ItemsControl ItemsSource="{Binding Sections}" Margin="0,0,0,10">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:SectionSettingsItemViewModel}">
-                            <Expander Header="{Binding Title}">
-                                <StackPanel Margin="4">
-                                    <CheckBox Content="Control Entire Section Together" IsChecked="{Binding ControlSectionTogether}" Margin="0,0,0,6" />
-                                    <controls:StyleAppearanceEditor DataContext="{Binding SectionStyleEditor}" />
-                                    <ItemsControl ItemsSource="{Binding Metrics}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type vm:MetricSettingsItemViewModel}">
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                                    <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled}" Margin="0,0,12,0" />
-                                                    <CheckBox Content="Show Label" IsChecked="{Binding ShowLabel}" Margin="0,0,0,0" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <!-- CPU temperature opt-in controls (visible only in the CPU section) -->
-                                    <CheckBox Content="Enable CPU Temperature Sensor (Experimental)" IsChecked="{Binding EnableCpuTemperatureSensor}" Visibility="{Binding CpuTempControlsVisibility}" Margin="0,0,0,6" />
-                                    <ui:InfoBar Severity="Warning" IsOpen="True" Message="OS thermal zones are unavailable on some motherboards. Third-party kernel CPU sensor drivers can be flagged or blocked by kernel anti-cheats." Visibility="{Binding CpuTempControlsVisibility}" />
+                                <CheckBox Content="Start with Windows" IsChecked="{Binding IsStartupEnabled}" Margin="0,4,0,0" />
+                                <CheckBox Content="Show Overlay" IsChecked="{Binding IsOverlayVisible}" Margin="0,6,0,0" />
+                                <CheckBox Content="Auto-Hide When Idle / Non-Game Apps" IsChecked="{Binding AutoHideWhenIdle}" Margin="0,6,0,10" />
+
+                                <TextBlock Text="Excluded Processes (comma-separated)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding ExcludedProcessesText, UpdateSourceTrigger=LostFocus}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Position &amp; Display" Style="{StaticResource SectionHeadingStyle}" />
+
+                                <TextBlock Text="Monitor" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding Monitors}" DisplayMemberPath="FriendlyName" SelectedItem="{Binding SelectedMonitor}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="Anchor Position" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding AnchorPositions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedAnchor}" Margin="0,0,0,10" />
+
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                                    <TextBlock Text="Offset X:" Width="64" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBox Width="90" Text="{Binding CustomOffsetX, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
+                                    <TextBlock Text="Offset Y:" Width="64" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBox Width="90" Text="{Binding CustomOffsetY, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
                                 </StackPanel>
-                            </Expander>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
 
-                <!-- General & Capture Settings -->
-                <Expander Header="General &amp; Capture" IsExpanded="False" Margin="0,0,0,10">
-                    <StackPanel Margin="4">
-                        <TextBlock Text="Theme" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding SelectedTheme}" Margin="0,0,0,10" />
-
-                        <TextBlock Text="Target Mode" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding TargetModes}" SelectedItem="{Binding SelectedTargetMode}" Margin="0,0,0,10" />
-
-                        <TextBlock Text="Target Application (Manual Mode)" Margin="0,0,0,4" />
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ComboBox
-                                Grid.Column="0"
-                                ItemsSource="{Binding AvailableProcesses}"
-                                SelectedItem="{Binding SelectedProcess}"
-                                DisplayMemberPath="WindowTitle"
-                                IsEnabled="{Binding IsManualTargetMode}" />
-                            <Button
-                                Grid.Column="1"
-                                Content="Refresh"
-                                Command="{Binding RefreshProcessesCommand}"
-                                Margin="8,0,0,0" />
-                        </Grid>
-
-                        <CheckBox Content="Start with Windows" IsChecked="{Binding IsStartupEnabled}" Margin="0,4,0,0" />
-                        <CheckBox Content="Show Overlay" IsChecked="{Binding IsOverlayVisible}" Margin="0,6,0,0" />
-                        <CheckBox Content="Auto-Hide When Idle / Non-Game Apps" IsChecked="{Binding AutoHideWhenIdle}" Margin="0,6,0,0" />
-                        <TextBlock Text="Excluded Processes (comma-separated)" Margin="0,0,0,4" />
-                        <TextBox Text="{Binding ExcludedProcessesText, UpdateSourceTrigger=LostFocus}" />
+                                <CheckBox Content="Unlock Position (Drag to Move, Esc to Lock)" IsChecked="{Binding IsPositionUnlocked}" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Expander>
+                </ScrollViewer>
+            </TabItem>
 
-                <!-- Position & Display -->
-                <Expander Header="Position &amp; Display" IsExpanded="False" Margin="0,0,0,10">
-                    <StackPanel Margin="4">
-                        <TextBlock Text="Monitor" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding Monitors}" DisplayMemberPath="FriendlyName" SelectedItem="{Binding SelectedMonitor}" Margin="0,0,0,10" />
+            <!-- Appearance Tab -->
+            <TabItem Header="Appearance">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
+                    <StackPanel>
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Master Appearance" Style="{StaticResource SectionHeadingStyle}" />
+                                <CheckBox Content="Control All Sections Together" IsChecked="{Binding ControlAllSectionsTogether}" Margin="0,0,0,8" />
+                                <controls:StyleAppearanceEditor DataContext="{Binding MasterStyleEditor}" />
+                            </StackPanel>
+                        </Border>
 
-                        <TextBlock Text="Anchor Position" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding AnchorPositions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedAnchor}" Margin="0,0,0,10" />
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Layout &amp; Typography" Style="{StaticResource SectionHeadingStyle}" />
 
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
-                            <TextBlock Text="Offset X:" Width="64" VerticalAlignment="Center" />
-                            <TextBox Width="90" Text="{Binding CustomOffsetX, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
-                            <TextBlock Text="Offset Y:" Width="64" Margin="16,0,0,0" VerticalAlignment="Center" />
-                            <TextBox Width="90" Text="{Binding CustomOffsetY, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
-                        </StackPanel>
-                        <CheckBox Content="Unlock Position (Drag to Move, Esc to Lock)" IsChecked="{Binding IsPositionUnlocked}" Margin="0,4,0,0" />
+                                <TextBlock Text="Overlay Layout" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding LayoutOrientations}" SelectedItem="{Binding LayoutOrientation}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="Padding (0–32 px)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding Padding, UpdateSourceTrigger=LostFocus}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="Font Size (12–48 pt)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding FontSize, UpdateSourceTrigger=LostFocus}" Margin="0,0,0,10" />
+
+                                <TextBlock Text="Font Weight" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding FontWeights}" DisplayMemberPath="Name" SelectedItem="{Binding SelectedFontWeight}" Margin="0,0,0,10" />
+
+                                <CheckBox Content="Show Frametime Sparkline" IsChecked="{Binding ShowFrametimeSparkline}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Expander>
+                </ScrollViewer>
+            </TabItem>
 
-                <!-- OLED & Hotkeys -->
-                <Expander Header="OLED Protection, Hotkeys &amp; Behavior" IsExpanded="False" Margin="0,0,0,10">
-                    <StackPanel Margin="4">
-                        <CheckBox Content="Enable OLED Pixel Shift" IsChecked="{Binding IsOledBurnInProtectionEnabled}" Margin="0,0,0,8" />
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <TextBlock Text="Shift Distance (1–15 px):" VerticalAlignment="Center" />
-                            <TextBox Width="70" Text="{Binding PixelShiftDistance, UpdateSourceTrigger=LostFocus}" Margin="8,0,16,0" />
-                            <TextBlock Text="Shift Interval (1–30 min):" VerticalAlignment="Center" />
-                            <TextBox Width="70" Text="{Binding PixelShiftIntervalMinutes, UpdateSourceTrigger=LostFocus}" Margin="8,0,0,0" />
+            <!-- Metrics Tab -->
+            <TabItem Header="Metrics">
+                <Grid Margin="4,12,4,8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Style="{StaticResource SettingsCardStyle}" Padding="14,10">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Polling Rate (ms):" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,0,8,0" />
+                            <ComboBox Width="110" ItemsSource="{Binding PollingIntervals}" SelectedItem="{Binding PollingIntervalMs}" Margin="0,0,20,0" />
+                            <Button Content="Reset Session Max" Command="{Binding ResetSessionMaxCommand}" />
                         </StackPanel>
+                    </Border>
 
-                        <TextBlock Text="Toggle Overlay Hotkey" Margin="0,0,0,4" />
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <ComboBox Width="160" ItemsSource="{Binding HotkeyModifiers}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedHotkeyModifier}" Margin="0,0,8,0" />
-                            <ComboBox Width="90" ItemsSource="{Binding HotkeyKeys}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedHotkeyKey}" />
-                        </StackPanel>
+                    <!-- Nested section tabs (FPS, CPU, GPU, Memory) -->
+                    <TabControl
+                        x:Name="SectionsTabControl"
+                        Grid.Row="1"
+                        SelectedIndex="0">
+                        <TabItem DataContext="{Binding Sections[0]}" Header="{Binding Title}">
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SectionTabContentTemplate}" />
+                        </TabItem>
+                        <TabItem DataContext="{Binding Sections[1]}" Header="{Binding Title}">
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SectionTabContentTemplate}" />
+                        </TabItem>
+                        <TabItem DataContext="{Binding Sections[2]}" Header="{Binding Title}">
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SectionTabContentTemplate}" />
+                        </TabItem>
+                        <TabItem DataContext="{Binding Sections[3]}" Header="{Binding Title}">
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SectionTabContentTemplate}" />
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+            </TabItem>
 
-                        <TextBlock Text="Toggle Benchmark Hotkey" Margin="0,0,0,4" />
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <ComboBox Width="160" ItemsSource="{Binding HotkeyModifiers}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedBenchmarkHotkeyModifier}" Margin="0,0,8,0" />
-                            <ComboBox Width="90" ItemsSource="{Binding HotkeyKeys}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedBenchmarkHotkeyKey}" />
-                        </StackPanel>
+            <!-- Presets Tab -->
+            <TabItem Header="Presets">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
+                    <StackPanel>
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Overlay Presets" Style="{StaticResource SectionHeadingStyle}" />
 
-                        <TextBlock Text="Benchmark Status" Margin="0,0,0,4" />
-                        <TextBlock Text="{Binding LastBenchmarkSummaryText}" Margin="0,0,0,4" />
+                                <TextBlock Text="Preset" Style="{StaticResource FieldLabelStyle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <ComboBox Width="220" ItemsSource="{Binding PresetValues}" SelectedItem="{Binding SelectedPreset}" Margin="0,0,8,0" />
+                                    <Button Content="Apply Preset" Command="{Binding ApplySelectedPresetCommand}" />
+                                </StackPanel>
 
-                        <TextBlock Text="Close Window Action" Margin="0,0,0,4" />
-                        <ComboBox Width="200" HorizontalAlignment="Left" ItemsSource="{Binding CloseWindowActions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,14" />
+                                <TextBlock Text="Quick Presets" Style="{StaticResource FieldLabelStyle}" />
+                                <WrapPanel>
+                                    <Button Content="Steam Minimal" Command="{Binding ApplySteamMinimalPresetCommand}" Margin="0,0,8,8" />
+                                    <Button Content="Esports FPS + Lows" Command="{Binding ApplyEsportsFpsLowsPresetCommand}" Margin="0,0,8,8" />
+                                    <Button Content="Full Hardware HUD" Command="{Binding ApplyFullHardwareHudPresetCommand}" Margin="0,0,0,8" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
 
-                        <Button Content="Reset All Settings" Command="{Binding ResetToDefaultsCommand}" HorizontalAlignment="Left" />
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Import &amp; Export" Style="{StaticResource SectionHeadingStyle}" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Export JSON" Command="{Binding ExportSettingsCommand}" Margin="0,0,8,0" />
+                                    <Button Content="Import JSON" Command="{Binding ImportSettingsCommand}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource StatusMessageStyle}" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Expander>
+                </ScrollViewer>
+            </TabItem>
 
-                <!-- Presets & Import/Export -->
-                <Expander Header="Presets &amp; Import/Export" IsExpanded="False" Margin="0,0,0,10">
-                    <StackPanel Margin="4">
-                        <TextBlock Text="Preset" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding PresetValues}" SelectedItem="{Binding SelectedPreset}" Margin="0,0,0,6" />
-                        <Button Content="Apply Preset" Command="{Binding ApplySelectedPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Steam Minimal" Command="{Binding ApplySteamMinimalPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Esports FPS + Lows" Command="{Binding ApplyEsportsFpsLowsPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Full Hardware HUD" Command="{Binding ApplyFullHardwareHudPresetCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Export JSON" Command="{Binding ExportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
-                        <Button Content="Import JSON" Command="{Binding ImportSettingsCommand}" Margin="0,0,0,6" HorizontalAlignment="Left" />
+            <!-- Hotkeys & OLED Tab -->
+            <TabItem Header="Hotkeys &amp; OLED">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
+                    <StackPanel>
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="OLED Burn-In Protection" Style="{StaticResource SectionHeadingStyle}" />
+                                <CheckBox Content="Enable OLED Pixel Shift" IsChecked="{Binding IsOledBurnInProtectionEnabled}" Margin="0,0,0,10" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Shift Distance (1–15 px):" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBox Width="70" Text="{Binding PixelShiftDistance, UpdateSourceTrigger=LostFocus}" Margin="8,0,16,0" />
+                                    <TextBlock Text="Shift Interval (1–30 min):" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBox Width="70" Text="{Binding PixelShiftIntervalMinutes, UpdateSourceTrigger=LostFocus}" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Hotkeys &amp; Benchmarking" Style="{StaticResource SectionHeadingStyle}" />
+
+                                <TextBlock Text="Toggle Overlay Hotkey" Style="{StaticResource FieldLabelStyle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <ComboBox Width="160" ItemsSource="{Binding HotkeyModifiers}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedHotkeyModifier}" Margin="0,0,8,0" />
+                                    <ComboBox Width="90" ItemsSource="{Binding HotkeyKeys}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedHotkeyKey}" />
+                                </StackPanel>
+
+                                <TextBlock Text="Toggle Benchmark Hotkey" Style="{StaticResource FieldLabelStyle}" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <ComboBox Width="160" ItemsSource="{Binding HotkeyModifiers}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedBenchmarkHotkeyModifier}" Margin="0,0,8,0" />
+                                    <ComboBox Width="90" ItemsSource="{Binding HotkeyKeys}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedBenchmarkHotkeyKey}" />
+                                </StackPanel>
+
+                                <TextBlock Text="Benchmark Status" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock
+                                    Text="{Binding LastBenchmarkSummaryText, TargetNullValue='No benchmark captured yet.'}"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource SettingsCardStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Window Behavior &amp; Reset" Style="{StaticResource SectionHeadingStyle}" />
+
+                                <TextBlock Text="Close Window Action" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox Width="220" HorizontalAlignment="Left" ItemsSource="{Binding CloseWindowActions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedCloseWindowAction}" Margin="0,0,0,14" />
+
+                                <Button Content="Reset All Settings" Command="{Binding ResetToDefaultsCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Expander>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
 
-                <!-- Feedback trigger (clickable text at the bottom) -->
-                <TextBlock
-                    x:Name="FeedbackTriggerText"
-                    Text="Report a Bug or Suggest a Feature"
-                    Margin="0,0,0,10"
-                    Cursor="Hand"
-                    TextDecorations="Underline"
-                    MouseLeftButtonUp="OnFeedbackTriggerMouseUp" />
-
-            </StackPanel>
-        </ScrollViewer>
+        <!-- Persistent Footer (feedback trigger accessible from every tab) -->
+        <Border
+            Grid.Row="2"
+            BorderThickness="0,1,0,0"
+            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+            Padding="20,10,20,12">
+            <TextBlock
+                x:Name="FeedbackTriggerText"
+                Text="Report a Bug or Suggest a Feature"
+                HorizontalAlignment="Left"
+                Cursor="Hand"
+                TextDecorations="Underline"
+                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                MouseLeftButtonUp="OnFeedbackTriggerMouseUp" />
+        </Border>
     </Grid>
 </ui:FluentWindow>

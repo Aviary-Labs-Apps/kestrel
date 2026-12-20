@@ -70,6 +70,7 @@ public partial class SectionSettingsItemViewModel : ObservableObject
     private readonly ObservableCollection<MetricSettingsItemViewModel> _metrics = new();
     private readonly Action<string, bool>? _onMetricEnabledChanged;
     private readonly Action<string, bool>? _onMetricShowLabelChanged;
+    private readonly Action<bool>? _onEnableCpuTemperatureSensorChanged;
 
     public SectionSettingsItemViewModel(
         MetricSectionId sectionId,
@@ -77,7 +78,8 @@ public partial class SectionSettingsItemViewModel : ObservableObject
         AppSettings settings,
         Action<string, bool>? onMetricEnabledChanged = null,
         Action<string, bool>? onMetricShowLabelChanged = null,
-        SettingsService? settingsService = null)
+        SettingsService? settingsService = null,
+        Action<bool>? onEnableCpuTemperatureSensorChanged = null)
     {
         _sectionId = sectionId;
         _sectionSettings = sectionSettings ?? throw new ArgumentNullException(nameof(sectionSettings));
@@ -85,6 +87,7 @@ public partial class SectionSettingsItemViewModel : ObservableObject
         _onMetricEnabledChanged = onMetricEnabledChanged;
         _onMetricShowLabelChanged = onMetricShowLabelChanged;
         _settingsService = settingsService;
+        _onEnableCpuTemperatureSensorChanged = onEnableCpuTemperatureSensorChanged;
 
         var sectionStyle = _sectionSettings.Style ?? throw new ArgumentNullException(nameof(_sectionSettings.Style));
         SectionStyleEditor = new StyleEditorViewModel(sectionStyle, style => _sectionSettings.Style = style);
@@ -124,7 +127,15 @@ public partial class SectionSettingsItemViewModel : ObservableObject
             }
 
             _settings.EnableCpuTemperatureSensor = value;
-            _settingsService?.UpdateProperties(s => s.EnableCpuTemperatureSensor = value);
+            OnPropertyChanged(nameof(EnableCpuTemperatureSensor));
+            if (_onEnableCpuTemperatureSensorChanged is not null)
+            {
+                _onEnableCpuTemperatureSensorChanged(value);
+            }
+            else
+            {
+                _settingsService?.UpdateProperties(s => s.EnableCpuTemperatureSensor = value);
+            }
         }
     }
 
@@ -1119,7 +1130,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 settings.Sections[sectionId] = sectionSettings;
             }
 
-            sections.Add(new SectionSettingsItemViewModel(sectionId, sectionSettings, settings, SyncMetricProvider, SyncMetricShowLabel, _settingsService));
+            sections.Add(new SectionSettingsItemViewModel(
+                sectionId,
+                sectionSettings,
+                settings,
+                SyncMetricProvider,
+                SyncMetricShowLabel,
+                _settingsService,
+                SyncEnableCpuTemperatureSensor));
         }
 
         // Sync provider enabled state with the (possibly preset-changed) metric configs.
@@ -1200,6 +1218,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     }
                 }
             });
+        }
+        finally
+        {
+            _isUpdatingSettings = false;
+        }
+    }
+
+    private void SyncEnableCpuTemperatureSensor(bool enabled)
+    {
+        // Suppress OnSettingsChanged rebuild so toggling the CPU temperature
+        // opt-in checkbox inside the Metrics CPU sub-tab does not replace
+        // Sections and jump the nested TabControl back to index 0.
+        _isUpdatingSettings = true;
+        try
+        {
+            _settingsService.UpdateProperties(s => s.EnableCpuTemperatureSensor = enabled);
         }
         finally
         {

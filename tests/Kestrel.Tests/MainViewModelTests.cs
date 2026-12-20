@@ -2,11 +2,13 @@ namespace Kestrel.Tests;
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Kestrel.Core.Interfaces;
@@ -321,8 +323,45 @@ public sealed class MainViewModelTests
         }
     }
 
+    private sealed class CapturingTraceListener : TraceListener
+    {
+        public List<string> Messages { get; } = new();
+
+        public override void Write(string? message)
+        {
+            if (!string.IsNullOrWhiteSpace(message))
+            {
+                Messages.Add(message);
+            }
+        }
+
+        public override void WriteLine(string? message)
+        {
+            if (!string.IsNullOrWhiteSpace(message))
+            {
+                Messages.Add(message);
+            }
+        }
+    }
+
+    private static bool IsVisualDescendantOf(DependencyObject ancestor, DependencyObject node)
+    {
+        DependencyObject? current = node;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, ancestor))
+            {
+                return true;
+            }
+
+            current = VisualTreeHelper.GetParent(current) ?? LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+
     [Fact]
-    public void MainWindow_SectionExpanders_RenderMetricRowsWithoutNestedExpanders()
+    public void MainWindow_MetricsTabs_RenderMetricRowsWithoutNestedExpanders()
     {
         RunOnSta(() =>
         {
@@ -339,35 +378,53 @@ public sealed class MainViewModelTests
                 window.Show();
                 PumpDispatcher(window);
 
+                // Stacked Expanders are completely replaced by the tabbed layout.
+                Assert.Empty(FindVisualChildren<Expander>(window));
+
+                var mainTabs = window.FindName("SettingsTabControl") as TabControl;
+                Assert.NotNull(mainTabs);
+                var metricsTab = mainTabs!.Items.OfType<TabItem>()
+                    .Single(t => string.Equals(t.Header as string, "Metrics", StringComparison.Ordinal));
+                mainTabs.SelectedItem = metricsTab;
+                PumpDispatcher(window);
+
                 var expectedTitles = new[] { "FPS", "CPU", "GPU", "Memory (VRAM + RAM)" };
                 Assert.Equal(expectedTitles, h.ViewModel.Sections.Select(s => s.Title));
 
-                var sectionExpanders = FindVisualChildren<Expander>(window)
-                    .Where(e => e.DataContext is SectionSettingsItemViewModel)
-                    .ToList();
-                Assert.Equal(expectedTitles.Length, sectionExpanders.Count);
+                var sectionsTabControl = window.FindName("SectionsTabControl") as TabControl;
+                Assert.NotNull(sectionsTabControl);
+                Assert.Equal(expectedTitles.Length, sectionsTabControl!.Items.Count);
 
-                foreach (var section in h.ViewModel.Sections)
+                for (int i = 0; i < h.ViewModel.Sections.Count; i++)
                 {
-                    var sectionExpander = Assert.Single(sectionExpanders, e => ReferenceEquals(e.DataContext, section));
-                    Assert.Equal(section.Title, sectionExpander.Header);
-
-                    sectionExpander.IsExpanded = true;
+                    var section = h.ViewModel.Sections[i];
+                    sectionsTabControl.SelectedIndex = i;
                     PumpDispatcher(window);
 
-                    // No nested Expander may exist anywhere inside the section (including metric rows).
-                    Assert.Empty(FindVisualChildren<Expander>(sectionExpander));
+                    var selectedSectionTab = Assert.IsType<TabItem>(sectionsTabControl.SelectedItem);
+                    Assert.Same(section, selectedSectionTab.DataContext);
+                    Assert.Equal(section.Title, selectedSectionTab.Header as string);
+                    Assert.Empty(FindVisualChildren<Expander>(window));
 
                     // Section-level controls remain intact.
                     Assert.Contains(
-                        FindVisualChildren<CheckBox>(sectionExpander),
+                        FindVisualChildren<CheckBox>(sectionsTabControl),
                         cb => string.Equals(cb.Content as string, "Control Entire Section Together", StringComparison.Ordinal));
                     Assert.Contains(
-                        FindVisualChildren<StyleAppearanceEditor>(sectionExpander),
+                        FindVisualChildren<StyleAppearanceEditor>(sectionsTabControl),
                         editor => ReferenceEquals(editor.DataContext, section.SectionStyleEditor));
 
+                    var cpuTempCheck = FindVisualChildren<CheckBox>(sectionsTabControl)
+                        .FirstOrDefault(cb => string.Equals(cb.Content as string, "Enable CPU Temperature Sensor (Experimental)", StringComparison.Ordinal));
+                    Assert.NotNull(cpuTempCheck);
+                    var cpuTempContainer = VisualTreeHelper.GetParent(cpuTempCheck!) as UIElement;
+                    Assert.NotNull(cpuTempContainer);
+                    Assert.Equal(
+                        section.IsCpuSection ? Visibility.Visible : Visibility.Collapsed,
+                        cpuTempContainer!.Visibility);
+
                     var metricsItemsControl = Assert.Single(
-                        FindVisualChildren<ItemsControl>(sectionExpander),
+                        FindVisualChildren<ItemsControl>(sectionsTabControl),
                         ic => ReferenceEquals(ic.ItemsSource, section.Metrics));
 
                     foreach (var metric in section.Metrics)
@@ -383,6 +440,194 @@ public sealed class MainViewModelTests
                         Assert.Single(rowCheckBoxes, cb => string.Equals(cb.Content as string, "Show Label", StringComparison.Ordinal));
                     }
                 }
+            }
+            finally
+            {
+                window.AllowForceClose = true;
+                if (window.IsVisible)
+                {
+                    window.Close();
+                }
+
+                h.ViewModel.Dispose();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(Wpf.Ui.Appearance.ApplicationTheme.Light)]
+    [InlineData(Wpf.Ui.Appearance.ApplicationTheme.Dark)]
+    public void MainWindow_TabControl_HasExpectedTabsAndZeroBindingErrors(Wpf.Ui.Appearance.ApplicationTheme theme)
+    {
+        RunOnSta(() =>
+        {
+            var bindingListener = new CapturingTraceListener();
+            var bindingSource = PresentationTraceSources.DataBindingSource;
+            var previousLevel = bindingSource.Switch.Level;
+            bindingSource.Switch.Level = SourceLevels.Error;
+            bindingSource.Listeners.Add(bindingListener);
+
+            using var h = BuildHarness();
+            var window = new MainWindow(h.ViewModel, h.SettingsService);
+            window.Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = theme });
+            window.Resources.MergedDictionaries.Add(new ControlsDictionary());
+
+            try
+            {
+                window.Show();
+                PumpDispatcher(window);
+
+                // Every dynamic resource brush referenced by MainWindow resolves cleanly in both themes.
+                string[] resourceKeys =
+                [
+                    "CardBackgroundFillColorDefaultBrush",
+                    "ControlStrokeColorDefaultBrush",
+                    "TextFillColorPrimaryBrush",
+                    "TextFillColorSecondaryBrush",
+                    "AccentTextFillColorPrimaryBrush",
+                    "SystemFillColorCriticalBrush"
+                ];
+                foreach (string key in resourceKeys)
+                {
+                    Assert.IsAssignableFrom<Brush>(window.TryFindResource(key));
+                }
+
+                var mainTabs = window.FindName("SettingsTabControl") as TabControl;
+                Assert.NotNull(mainTabs);
+                Assert.Equal(
+                    new[] { "General", "Appearance", "Metrics", "Presets", "Hotkeys & OLED" },
+                    mainTabs!.Items.OfType<TabItem>().Select(t => t.Header as string));
+
+                // Feedback trigger remains outside the TabControl (accessible on every tab).
+                var feedbackTrigger = window.FindName("FeedbackTriggerText") as TextBlock;
+                Assert.NotNull(feedbackTrigger);
+                Assert.False(IsVisualDescendantOf(mainTabs, feedbackTrigger!));
+
+                // Visit every tab (and every Metrics sub-tab) to exercise all bindings.
+                for (int i = 0; i < mainTabs.Items.Count; i++)
+                {
+                    mainTabs.SelectedIndex = i;
+                    PumpDispatcher(window);
+
+                    if (string.Equals(((TabItem)mainTabs.Items[i]).Header as string, "Appearance", StringComparison.Ordinal))
+                    {
+                        var sparklineCheck = FindVisualChildren<CheckBox>(mainTabs)
+                            .Single(cb => string.Equals(cb.Content as string, "Show Frametime Sparkline", StringComparison.Ordinal));
+                        Assert.False(sparklineCheck.IsChecked);
+                        sparklineCheck.IsChecked = true;
+                        PumpDispatcher(window);
+                        Assert.True(h.ViewModel.ShowFrametimeSparkline);
+                        Assert.True(h.SettingsService.Settings.ShowFrametimeSparkline);
+                    }
+                    else if (string.Equals(((TabItem)mainTabs.Items[i]).Header as string, "Metrics", StringComparison.Ordinal))
+                    {
+                        var sectionsTabControl = window.FindName("SectionsTabControl") as TabControl;
+                        Assert.NotNull(sectionsTabControl);
+                        for (int s = 0; s < sectionsTabControl!.Items.Count; s++)
+                        {
+                            sectionsTabControl.SelectedIndex = s;
+                            PumpDispatcher(window);
+                        }
+                    }
+                    else if (string.Equals(((TabItem)mainTabs.Items[i]).Header as string, "Presets", StringComparison.Ordinal))
+                    {
+                        h.ViewModel.StatusMessage = "Import failed: invalid JSON.";
+                        PumpDispatcher(window);
+                        var statusBlock = FindVisualChildren<TextBlock>(mainTabs)
+                            .Single(tb => string.Equals(
+                                BindingOperations.GetBinding(tb, TextBlock.TextProperty)?.Path.Path,
+                                nameof(MainViewModel.StatusMessage),
+                                StringComparison.Ordinal));
+                        Assert.Equal("Import failed: invalid JSON.", statusBlock.Text);
+                        Assert.Equal(Visibility.Visible, statusBlock.Visibility);
+                    }
+                }
+
+                Assert.Empty(bindingListener.Messages);
+            }
+            finally
+            {
+                bindingSource.Listeners.Remove(bindingListener);
+                bindingSource.Switch.Level = previousLevel;
+
+                window.AllowForceClose = true;
+                if (window.IsVisible)
+                {
+                    window.Close();
+                }
+
+                h.ViewModel.Dispose();
+            }
+        });
+    }
+
+    [Fact]
+    public void MainWindow_TogglingMetricAndCpuTemp_PreservesSelectedTabsAndSectionsInstance()
+    {
+        RunOnSta(() =>
+        {
+            var cpuProvider = new StubMetricProvider(MetricIds.CpuLoad) { IsEnabled = false };
+            using var h = BuildHarness(providers: cpuProvider);
+            var window = new MainWindow(h.ViewModel, h.SettingsService);
+            window.Resources.MergedDictionaries.Add(new ThemesDictionary
+            {
+                Theme = Wpf.Ui.Appearance.ApplicationTheme.Dark
+            });
+            window.Resources.MergedDictionaries.Add(new ControlsDictionary());
+
+            try
+            {
+                window.Show();
+                PumpDispatcher(window);
+
+                var mainTabs = window.FindName("SettingsTabControl") as TabControl;
+                Assert.NotNull(mainTabs);
+                mainTabs!.SelectedIndex = 2; // Metrics
+                PumpDispatcher(window);
+
+                var sectionsTabControl = window.FindName("SectionsTabControl") as TabControl;
+                Assert.NotNull(sectionsTabControl);
+                var sectionsBefore = h.ViewModel.Sections;
+                var cpuSection = GetSection(h.ViewModel, MetricSectionId.Cpu);
+                var cpuIndex = h.ViewModel.Sections.IndexOf(cpuSection);
+                Assert.Equal(1, cpuIndex);
+
+                sectionsTabControl!.SelectedIndex = cpuIndex;
+                PumpDispatcher(window);
+
+                var cpuLoadMetric = GetMetric(cpuSection, MetricIds.CpuLoad);
+                var overlayCpuSection = h.OverlayViewModel.Sections.First(s => s.SectionId == MetricSectionId.Cpu);
+                var overlayCpuLoad = overlayCpuSection.Metrics.First(m => m.MetricId == MetricIds.CpuLoad);
+
+                var cpuLoadCheck = FindVisualChildren<CheckBox>(sectionsTabControl)
+                    .Single(cb => string.Equals(cb.Content as string, cpuLoadMetric.DisplayName, StringComparison.Ordinal));
+                var cpuLoadContainer = VisualTreeHelper.GetParent(cpuLoadCheck);
+                var showLabelCheck = FindVisualChildren<CheckBox>(cpuLoadContainer!)
+                    .Single(cb => string.Equals(cb.Content as string, "Show Label", StringComparison.Ordinal));
+                var cpuTempCheck = FindVisualChildren<CheckBox>(sectionsTabControl)
+                    .Single(cb => string.Equals(cb.Content as string, "Enable CPU Temperature Sensor (Experimental)", StringComparison.Ordinal));
+
+                int settingsChangedCount = 0;
+                h.SettingsService.SettingsChanged += (_, _) => settingsChangedCount++;
+
+                // Toggle metric enabled, Show Label, and CPU temperature opt-in.
+                cpuLoadCheck.IsChecked = true;
+                showLabelCheck.IsChecked = false;
+                cpuTempCheck.IsChecked = true;
+                PumpDispatcher(window);
+
+                Assert.Equal(3, settingsChangedCount);
+                Assert.True(cpuLoadMetric.IsEnabled);
+                Assert.True(cpuProvider.IsEnabled);
+                Assert.True(overlayCpuLoad.IsVisible);
+                Assert.False(cpuLoadMetric.ShowLabel);
+                Assert.True(h.SettingsService.Settings.EnableCpuTemperatureSensor);
+
+                // Active top-level tab, nested section tab, and Sections collection are unchanged.
+                Assert.Equal(2, mainTabs.SelectedIndex);
+                Assert.Equal(cpuIndex, sectionsTabControl.SelectedIndex);
+                Assert.Same(cpuSection, Assert.IsType<TabItem>(sectionsTabControl.SelectedItem).DataContext);
+                Assert.Same(sectionsBefore, h.ViewModel.Sections);
             }
             finally
             {

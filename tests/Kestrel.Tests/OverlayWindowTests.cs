@@ -1015,44 +1015,44 @@ public sealed class OverlayWindowTests
                 PumpDispatcher(overlayWindow);
                 PumpDispatcher(mainWindow);
 
-                var masterExpander = FindVisualChild<Expander>(
-                    mainWindow,
-                    e => string.Equals(e.Header as string, "Master Appearance", StringComparison.Ordinal));
-                Assert.NotNull(masterExpander);
-                Assert.False(masterExpander!.IsExpanded);
+                var mainTabs = mainWindow.FindName("SettingsTabControl") as TabControl;
+                Assert.NotNull(mainTabs);
+                var appearanceTab = mainTabs!.Items.OfType<TabItem>()
+                    .Single(t => string.Equals(t.Header as string, "Appearance", StringComparison.Ordinal));
 
-                // Nothing labelled "Overlay Layout" or bound to LayoutOrientations may live outside Master Appearance.
-                var labelsBeforeExpand = FindVisualChildren<TextBlock>(mainWindow)
-                    .Where(tb => tb.Text.Contains("Overlay Layout", StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-                Assert.All(labelsBeforeExpand, tb => Assert.True(IsVisualDescendantOf(masterExpander, tb)));
+                // Nothing labelled "Overlay Layout" or bound to LayoutOrientations may live on any other tab.
+                foreach (var tab in mainTabs.Items.OfType<TabItem>().Where(t => !ReferenceEquals(t, appearanceTab)))
+                {
+                    mainTabs.SelectedItem = tab;
+                    PumpDispatcher(mainWindow);
 
-                var combosBeforeExpand = FindVisualChildren<ComboBox>(mainWindow)
-                    .Where(cb => string.Equals(
-                        BindingOperations.GetBinding(cb, ItemsControl.ItemsSourceProperty)?.Path.Path,
-                        nameof(MainViewModel.LayoutOrientations),
-                        StringComparison.Ordinal))
-                    .ToList();
-                Assert.All(combosBeforeExpand, cb => Assert.True(IsVisualDescendantOf(masterExpander, cb)));
+                    Assert.DoesNotContain(
+                        FindVisualChildren<TextBlock>(mainTabs),
+                        tb => tb.Text.Contains("Overlay Layout", StringComparison.OrdinalIgnoreCase));
+                    Assert.DoesNotContain(
+                        FindVisualChildren<ComboBox>(mainTabs),
+                        cb => string.Equals(
+                            BindingOperations.GetBinding(cb, ItemsControl.ItemsSourceProperty)?.Path.Path,
+                            nameof(MainViewModel.LayoutOrientations),
+                            StringComparison.Ordinal));
+                }
 
-                // Expand Master Appearance and verify the dropdown is populated and wired up.
-                masterExpander.IsExpanded = true;
+                // Switch to the Appearance tab and verify the dropdown is populated and wired up.
+                mainTabs.SelectedItem = appearanceTab;
                 PumpDispatcher(mainWindow);
 
-                var labels = FindVisualChildren<TextBlock>(mainWindow)
+                var labels = FindVisualChildren<TextBlock>(mainTabs)
                     .Where(tb => tb.Text.Contains("Overlay Layout", StringComparison.OrdinalIgnoreCase))
                     .ToList();
-                var label = Assert.Single(labels);
-                Assert.True(IsVisualDescendantOf(masterExpander, label));
+                Assert.Single(labels);
 
-                var combos = FindVisualChildren<ComboBox>(mainWindow)
+                var combos = FindVisualChildren<ComboBox>(mainTabs)
                     .Where(cb => string.Equals(
                         BindingOperations.GetBinding(cb, ItemsControl.ItemsSourceProperty)?.Path.Path,
                         nameof(MainViewModel.LayoutOrientations),
                         StringComparison.Ordinal))
                     .ToList();
                 var combo = Assert.Single(combos);
-                Assert.True(IsVisualDescendantOf(masterExpander, combo));
 
                 Assert.Equal(2, combo.Items.Count);
                 Assert.Contains(OverlayLayoutOrientation.Horizontal, combo.Items.Cast<object>());
