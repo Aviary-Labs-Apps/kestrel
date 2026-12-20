@@ -553,6 +553,41 @@ public sealed class FeedbackDialogTests
         });
     }
 
+    [Fact]
+    public void FeedbackDialog_DiagnosticsCheckboxLabel_WrapsText()
+    {
+        RunOnSta(() =>
+        {
+            var dialog = new FeedbackDialog(new FeedbackDialogViewModel(new FakeIssueService()));
+            dialog.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary
+            {
+                Theme = Wpf.Ui.Appearance.ApplicationTheme.Dark
+            });
+            dialog.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
+
+            var checkBox = FindLogicalChild<CheckBox>(dialog);
+            Assert.NotNull(checkBox);
+
+            var label = Assert.IsType<TextBlock>(checkBox.Content);
+            Assert.Equal(System.Windows.TextWrapping.Wrap, label.TextWrapping);
+            Assert.Contains("Include diagnostics", label.Text);
+            Assert.Contains("enabled metric IDs only", label.Text);
+
+            // Confirm the WPF-UI CheckBox template constrains width so the label wraps at narrow widths.
+            var singleLineProbe = new TextBlock { Text = label.Text };
+            singleLineProbe.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var singleLineHeight = singleLineProbe.DesiredSize.Height;
+
+            var content = Assert.IsAssignableFrom<System.Windows.FrameworkElement>(dialog.Content);
+            content.Measure(new System.Windows.Size(260, 600));
+            content.Arrange(new System.Windows.Rect(0, 0, 260, 600));
+            content.UpdateLayout();
+
+            Assert.True(label.ActualHeight > singleLineHeight * 1.5,
+                $"Expected wrapped height > {singleLineHeight * 1.5:F1}, got {label.ActualHeight:F1} (ActualWidth={label.ActualWidth:F1})");
+        });
+    }
+
     private static T? FindLogicalChild<T>(System.Windows.DependencyObject root)
         where T : System.Windows.DependencyObject
     {
