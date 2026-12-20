@@ -1,9 +1,11 @@
 namespace Kestrel.Views;
 
-using System;
+using System.ComponentModel;
 using System.Diagnostics;
-using Wpf.Ui.Controls;
+using System.Windows;
+using Kestrel.Services;
 using Kestrel.ViewModels;
+using Wpf.Ui.Controls;
 
 /// <summary>
 /// Interaction logic for FeedbackDialog.xaml
@@ -16,26 +18,50 @@ public partial class FeedbackDialog : FluentWindow
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         DataContext = viewModel;
+        _viewModel.IssueUrlReadyToOpen += OnIssueUrlReadyToOpen;
         InitializeComponent();
     }
 
-    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    protected override void OnClosing(CancelEventArgs e)
     {
-        base.OnClosing(e);
-
-        // Open the submitted issue URL (when present) in the browser via
-        // Process.Start with UseShellExecute = true, but only for
-        // https://github.com/ URLs.
-        if (_viewModel.IsSubmitted && !string.IsNullOrEmpty(_viewModel.SubmittedIssueUrl) && _viewModel.SubmittedIssueUrl!.StartsWith("https://github.com/"))
+        _viewModel.IssueUrlReadyToOpen -= OnIssueUrlReadyToOpen;
+        if (_viewModel.SubmitCommand.CanBeCanceled)
         {
-            try
-            {
-                Process.Start(new ProcessStartInfo(_viewModel.SubmittedIssueUrl) { UseShellExecute = true });
-            }
-            catch
-            {
-                // Shell open failed; the URL remains visible in the dialog.
-            }
+            _viewModel.SubmitCommand.Cancel();
+        }
+
+        base.OnClosing(e);
+    }
+
+    private void OnIssueUrlReadyToOpen(string url)
+    {
+        TryOpenGitHubUrl(url);
+    }
+
+    private void OpenInBrowser_Click(object sender, RoutedEventArgs e)
+    {
+        TryOpenGitHubUrl(_viewModel.SubmittedIssueUrl);
+    }
+
+    private void Close_Click(object sender, RoutedEventArgs e)
+    {
+        Close();
+    }
+
+    private static void TryOpenGitHubUrl(string? url)
+    {
+        if (!FeedbackIssueFormatter.IsAllowedGitHubUrl(url))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url!) { UseShellExecute = true });
+        }
+        catch
+        {
+            // Shell open failed; the URL remains visible and copyable in the dialog.
         }
     }
 }

@@ -279,7 +279,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly IFrameTelemetrySource? _frameTelemetrySource;
     private readonly BenchmarkService _benchmarkService;
     private readonly IFileDialogService _fileDialogService;
-    private readonly FeedbackDialog? _feedbackDialog;
+    private readonly Func<FeedbackDialog>? _feedbackDialogFactory;
     private readonly Dictionary<string, IMetricProvider> _providerByMetricId = new();
     private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
@@ -372,7 +372,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OverlayViewModel? overlayViewModel = null,
         BenchmarkService? benchmarkService = null,
         IFileDialogService? fileDialogService = null,
-        FeedbackDialog? feedbackDialog = null)
+        Func<FeedbackDialog>? feedbackDialogFactory = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _overlayWindow = overlayWindow ?? throw new ArgumentNullException(nameof(overlayWindow));
@@ -382,7 +382,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _frameTelemetrySource = frameTelemetrySource;
         _benchmarkService = benchmarkService ?? new BenchmarkService();
         _fileDialogService = fileDialogService ?? new Win32FileDialogService();
-        _feedbackDialog = feedbackDialog;
+        _feedbackDialogFactory = feedbackDialogFactory;
         if (_frameTelemetrySource is FpsMetricProvider fpsProvider)
         {
             // Forward exact frame deltas from the shared ETW session into the
@@ -1030,8 +1030,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Gets the feedback dialog instance (opened via the OpenFeedback command), if wired.</summary>
-    public FeedbackDialog? FeedbackDialog => _feedbackDialog;
+    /// <summary>Creates a new modal feedback dialog instance (opened via the OpenFeedback command), if wired.</summary>
+    public FeedbackDialog? CreateFeedbackDialog() => _feedbackDialogFactory?.Invoke();
 
     public void ApplyOverlayVisibility(bool visible)
     {
@@ -1512,7 +1512,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void OpenFeedback()
     {
-        _feedbackDialog?.ShowDialog();
+        if (_feedbackDialogFactory is null)
+        {
+            return;
+        }
+
+        var dialog = _feedbackDialogFactory();
+        if (System.Windows.Application.Current?.MainWindow is { } owner && !ReferenceEquals(owner, dialog))
+        {
+            dialog.Owner = owner;
+        }
+
+        dialog.ShowDialog();
     }
 
     public void Dispose()

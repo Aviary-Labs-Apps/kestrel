@@ -12,7 +12,7 @@
     <Product>Kestrel</Product>
     <Authors>Daniel Harrington</Authors>
     <Copyright>Copyright (c) 2026 Daniel Harrington</Copyright>
-    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;tests/**;relay/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -27,7 +27,6 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
     <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
     <PackageReference Include="System.Management" Version="8.0.0" />
-    <PackageReference Include="Octokit" Version="13.0.1" />
   </ItemGroup>
 
 </Project>

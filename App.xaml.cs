@@ -88,8 +88,9 @@ public partial class App : Application
         services.AddSingleton<IMetricProvider>(sp => sp.GetRequiredService<CpuTempMetricProvider>());
 
         // Bug reporting / feature suggestions (P7.1)
-        services.AddSingleton<IGitHubIssueService, GitHubIssueService>();
-        services.AddSingleton<FeedbackDialogViewModel>(sp =>
+        services.AddSingleton<IGitHubIssueService>(_ =>
+            new GitHubIssueService(GitHubIssueService.DefaultRelayEndpoint));
+        services.AddTransient<FeedbackDialogViewModel>(sp =>
         {
             var settings = sp.GetRequiredService<SettingsService>();
             return new FeedbackDialogViewModel(
@@ -99,7 +100,8 @@ public partial class App : Application
                     Environment.OSVersion.VersionString,
                     CollectEnabledMetricIds(settings.Settings).ToList()));
         });
-        services.AddSingleton<FeedbackDialog>();
+        services.AddTransient<FeedbackDialog>();
+        services.AddSingleton<Func<FeedbackDialog>>(sp => () => sp.GetRequiredService<FeedbackDialog>());
 
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();

@@ -32,7 +32,7 @@ Kestrel captures real-time frame presentation telemetry at the OS level with min
 - **One-Click Reset:** Restore all visual, hotkey, and behavior preferences to factory defaults at any time.
 
 ### Bug Reporting & Feature Suggestions
-- **In-App Feedback:** Use the "Report a Bug or Suggest a Feature" button in MainWindow to open a modal feedback dialog; submissions are sent as GitHub issues in `danieledwardharrington/kestrel` via Octokit (with an unauthenticated pre-filled new-issue URL fallback when no token is configured).
+- **In-App Feedback:** Use the "Report a Bug or Suggest a Feature" button in MainWindow to open a modal feedback dialog. Submissions are posted to a Cloudflare Worker relay (`relay/worker.js`) holding a repo-scoped GitHub App secret — no GitHub credentials are embedded in the app — with an automatic pre-filled `issues/new` browser URL fallback when the relay URL isn't configured or is temporarily unavailable. See [`relay/README.md`](relay/README.md) for Cloudflare dashboard setup steps.
 
 ---
 

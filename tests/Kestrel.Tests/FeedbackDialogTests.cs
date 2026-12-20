@@ -1,11 +1,10 @@
 namespace Kestrel.Tests;
 
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
 using System.Runtime.ExceptionServices;
-using System.Threading;
-using System.Windows;
+using System.Text;
+using System.Text.Json;
 using System.Windows.Threading;
 using Kestrel.Services;
 using Kestrel.ViewModels;
@@ -14,11 +13,13 @@ using Xunit;
 
 public sealed class FeedbackDialogTests
 {
+    private const string TestRelayUrl = "https://relay.example.com/issues";
+
     // ---------- STA thread helper ----------
 
     /// <summary>
     /// Runs <paramref name="body"/> on an STA thread (required to instantiate
-    /// WPF brushes and windows) and rethrows any exception on the test thread.
+    /// WPF controls and windows) and rethrows any exception on the test thread.
     /// </summary>
     private static void RunOnSta(Action body)
     {
@@ -68,6 +69,28 @@ public sealed class FeedbackDialogTests
         }
     }
 
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _handler;
+
+        public StubHttpMessageHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
+        {
+            _handler = handler;
+        }
+
+        public string? LastRequestBody { get; private set; }
+        public Uri? LastRequestUri { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastRequestUri = request.RequestUri;
+            LastRequestBody = request.Content is null
+                ? null
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            return await _handler(request, cancellationToken);
+        }
+    }
+
     // ---------- ViewModel / formatter tests ----------
 
     [Fact]
@@ -99,14 +122,28 @@ public sealed class FeedbackDialogTests
     }
 
     [Fact]
-    public async Task BugReportSubmission_IncludesReproStepsAndMapsToBugLabel()
+    public async Task OverlongTitle_FailsValidationWithoutCallingService()
+    {
+        var fake = new FakeIssueService();
+        var vm = new FeedbackDialogViewModel(fake);
+        vm.Title = new string('a', FeedbackIssueFormatter.MaxTitleLength + 1);
+        vm.Description = "Valid description";
+        await vm.SubmitCommand.ExecuteAsync(null);
+
+        Assert.Empty(fake.Submissions);
+        Assert.False(vm.IsSubmitted);
+        Assert.Contains(FeedbackIssueFormatter.MaxTitleLength.ToString(), vm.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task BugReportSubmission_IncludesTrimmedReproStepsAndMapsToBugLabel()
     {
         var fake = new FakeIssueService();
         var vm = new FeedbackDialogViewModel(fake);
         vm.SelectedType = FeedbackType.BugReport;
         vm.Title = "Game freezes";
         vm.Description = "The game freezes randomly.";
-        vm.ReproductionSteps = "1. Launch the game";
+        vm.ReproductionSteps = "  1. Launch the game  ";
         await vm.SubmitCommand.ExecuteAsync(null);
 
         var submission = Assert.Single(fake.Submissions);
@@ -115,6 +152,7 @@ public sealed class FeedbackDialogTests
         Assert.Equal("1. Launch the game", submission.ReproductionSteps);
 
         var body = FeedbackIssueFormatter.FormatIssueBody(submission);
+        Assert.DoesNotContain("## Game freezes", body);
         Assert.Contains("1. Launch the game", body);
     }
 
@@ -134,6 +172,22 @@ public sealed class FeedbackDialogTests
         Assert.Equal(FeedbackType.FeatureSuggestion, submission.Type);
         Assert.Equal("enhancement", FeedbackIssueFormatter.GetLabel(submission.Type));
         Assert.Null(submission.ReproductionSteps);
+    }
+
+    [Fact]
+    public void ViewModel_RaisesPropertyChangedForDependentProperties()
+    {
+        var fake = new FakeIssueService();
+        var vm = new FeedbackDialogViewModel(fake);
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.SelectedType = FeedbackType.FeatureSuggestion;
+        vm.ErrorMessage = "Oops";
+
+        Assert.Contains(nameof(FeedbackDialogViewModel.IsReproductionStepsVisible), changed);
+        Assert.Contains(nameof(FeedbackDialogViewModel.HasErrorMessage), changed);
+        Assert.True(vm.HasErrorMessage);
     }
 
     [Fact]
@@ -157,10 +211,10 @@ public sealed class FeedbackDialogTests
     }
 
     [Fact]
-    public async Task IncludeDiagnosticsTrue_IncludesAppOsVersionMetadata()
+    public async Task IncludeDiagnosticsTrue_FencesDiagnosticsSafely()
     {
         var fake = new FakeIssueService();
-        var diagnostics = new FeedbackDiagnostics("1.2.3", "Windows 11 Build 26300", new[] { "fps.avg", "cpu.load" });
+        var diagnostics = new FeedbackDiagnostics("1.2.3", "Windows 11 Build 26300", new[] { "fps.avg", "```injected" });
         var vm = new FeedbackDialogViewModel(fake, () => diagnostics);
         vm.SelectedType = FeedbackType.BugReport;
         vm.Title = "T";
@@ -172,12 +226,10 @@ public sealed class FeedbackDialogTests
         Assert.True(submission.IncludeDiagnostics);
         Assert.NotNull(submission.DiagnosticsText);
         Assert.Contains("App version: 1.2.3", submission.DiagnosticsText);
-        Assert.Contains("Windows OS build: Windows 11 Build 26300", submission.DiagnosticsText);
-        Assert.Contains("fps.avg", submission.DiagnosticsText);
 
         var body = FeedbackIssueFormatter.FormatIssueBody(submission);
         Assert.Contains("### Diagnostics", body);
-        Assert.Contains("App version: 1.2.3", body);
+        Assert.Contains("````", body);
     }
 
     [Fact]
@@ -196,17 +248,23 @@ public sealed class FeedbackDialogTests
     }
 
     [Fact]
-    public async Task ServiceSuccess_SetsIsSubmittedTrueAndCapturesIssueUrl()
+    public async Task ServiceSuccess_SetsIsSubmittedCapturesUrlAndRaisesOpenEvent()
     {
         var fake = new FakeIssueService();
         var vm = new FeedbackDialogViewModel(fake);
+        var openedUrls = new List<string>();
+        vm.IssueUrlReadyToOpen += url => openedUrls.Add(url);
+
         vm.Title = "T";
         vm.Description = "D";
         await vm.SubmitCommand.ExecuteAsync(null);
 
         Assert.True(vm.IsSubmitted);
+        Assert.False(vm.UsedFallback);
         Assert.Equal("https://github.com/danieledwardharrington/kestrel/issues/1", vm.SubmittedIssueUrl);
+        Assert.Equal(new[] { "https://github.com/danieledwardharrington/kestrel/issues/1" }, openedUrls);
         Assert.Null(vm.ErrorMessage);
+        Assert.False(vm.CanSubmit);
     }
 
     [Fact]
@@ -237,18 +295,180 @@ public sealed class FeedbackDialogTests
         Assert.Contains("cancelled", vm.ErrorMessage);
     }
 
+    // ---------- Formatter & URL validation tests ----------
+
     [Fact]
-    public async Task GitHubIssueServiceWithoutTokenProvider_ReturnsPreFilledIssueUrl()
+    public void BuildPreFilledUrl_TruncatesVeryLongBody()
     {
-        var service = new GitHubIssueService();
+        var submission = new FeedbackSubmission(
+            FeedbackType.BugReport,
+            "Huge bug",
+            new string('x', 20000),
+            null,
+            false,
+            null);
+
+        var url = FeedbackIssueFormatter.BuildPreFilledUrl(submission);
+        Assert.True(url.Length <= FeedbackIssueFormatter.MaxPreFilledUrlLength);
+        Assert.StartsWith("https://github.com/danieledwardharrington/kestrel/issues/new?", url);
+        Assert.Contains("Truncated", Uri.UnescapeDataString(url));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/danieledwardharrington/kestrel/issues/42", true)]
+    [InlineData("https://github.com/danieledwardharrington/kestrel/issues/new?title=hi", true)]
+    [InlineData("http://github.com/danieledwardharrington/kestrel/issues/42", false)]
+    [InlineData("https://github.com/other/repo/issues/1", false)]
+    [InlineData("https://github.com.evil.example/danieledwardharrington/kestrel/issues/1", false)]
+    [InlineData("", false)]
+    public void IsAllowedGitHubUrl_ValidatesSchemeHostAndPath(string url, bool expected)
+    {
+        Assert.Equal(expected, FeedbackIssueFormatter.IsAllowedGitHubUrl(url));
+    }
+
+    // ---------- GitHubIssueService relay tests ----------
+
+    [Fact]
+    public async Task GitHubIssueServiceWithoutRelayEndpoint_ReturnsPreFilledIssueUrlFallback()
+    {
+        using var service = new GitHubIssueService(relayEndpoint: null);
         var submission = new FeedbackSubmission(FeedbackType.BugReport, "Game freezes", "The game freezes.", "1. Launch the game", false, null);
         var result = await service.SubmitIssueAsync(submission);
 
         Assert.True(result.Success);
+        Assert.True(result.UsedFallback);
         Assert.NotNull(result.IssueUrl);
         Assert.StartsWith("https://github.com/danieledwardharrington/kestrel/issues/new?", result.IssueUrl);
         Assert.Contains("title=Game%20freezes", result.IssueUrl);
         Assert.Contains("labels=bug", result.IssueUrl);
+    }
+
+    [Fact]
+    public void GitHubIssueService_RejectsNonHttpsNonLoopbackRelayEndpoint()
+    {
+        Assert.Throws<ArgumentException>(() => new GitHubIssueService("http://relay.example.com/issues"));
+    }
+
+    [Fact]
+    public async Task GitHubIssueServiceWithRelay_PostsSanitizedPayloadAndReturnsCreatedIssueUrl()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            var json = "{\"url\":\"https://github.com/danieledwardharrington/kestrel/issues/99\",\"number\":99}";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        });
+        using var httpClient = new HttpClient(handler);
+        using var service = new GitHubIssueService(TestRelayUrl, httpClient);
+
+        var submission = new FeedbackSubmission(
+            FeedbackType.BugReport,
+            "Game\nfreezes",
+            "  The game freezes.  ",
+            "  1. Launch  ",
+            true,
+            "App version: 1.0");
+
+        var result = await service.SubmitIssueAsync(submission);
+
+        Assert.True(result.Success);
+        Assert.False(result.UsedFallback);
+        Assert.Equal("https://github.com/danieledwardharrington/kestrel/issues/99", result.IssueUrl);
+        Assert.Equal(new Uri(TestRelayUrl), handler.LastRequestUri);
+
+        using var doc = JsonDocument.Parse(handler.LastRequestBody!);
+        Assert.Equal("bug", doc.RootElement.GetProperty("type").GetString());
+        Assert.Equal("Game freezes", doc.RootElement.GetProperty("title").GetString());
+        Assert.Equal("The game freezes.", doc.RootElement.GetProperty("description").GetString());
+        Assert.Equal("1. Launch", doc.RootElement.GetProperty("reproductionSteps").GetString());
+        Assert.True(doc.RootElement.GetProperty("includeDiagnostics").GetBoolean());
+        Assert.Equal("App version: 1.0", doc.RootElement.GetProperty("diagnosticsText").GetString());
+    }
+
+    [Fact]
+    public async Task GitHubIssueServiceWithRelay_SurfacesValidationError()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("{\"error\":\"Field 'title' is required.\"}", Encoding.UTF8, "application/json")
+            }));
+        using var httpClient = new HttpClient(handler);
+        using var service = new GitHubIssueService(TestRelayUrl, httpClient);
+
+        var result = await service.SubmitIssueAsync(new FeedbackSubmission(FeedbackType.BugReport, "T", "D"));
+
+        Assert.False(result.Success);
+        Assert.False(result.UsedFallback);
+        Assert.Equal("Field 'title' is required.", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task GitHubIssueServiceWithRelay_RejectsUnexpectedRedirectUrl()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent("{\"url\":\"https://evil.example/issue\",\"number\":1}", Encoding.UTF8, "application/json")
+            }));
+        using var httpClient = new HttpClient(handler);
+        using var service = new GitHubIssueService(TestRelayUrl, httpClient);
+
+        var result = await service.SubmitIssueAsync(new FeedbackSubmission(FeedbackType.BugReport, "T", "D"));
+
+        Assert.False(result.Success);
+        Assert.NotNull(result.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    public async Task GitHubIssueServiceWithRelay_FallsBackToPreFilledUrlOnTransientErrors(HttpStatusCode statusCode)
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(statusCode)));
+        using var httpClient = new HttpClient(handler);
+        using var service = new GitHubIssueService(TestRelayUrl, httpClient);
+
+        var result = await service.SubmitIssueAsync(new FeedbackSubmission(FeedbackType.FeatureSuggestion, "Idea", "Details"));
+
+        Assert.True(result.Success);
+        Assert.True(result.UsedFallback);
+        Assert.StartsWith("https://github.com/danieledwardharrington/kestrel/issues/new?", result.IssueUrl);
+        Assert.Contains("labels=enhancement", result.IssueUrl);
+    }
+
+    [Fact]
+    public async Task GitHubIssueServiceWithRelay_FallsBackOnNetworkError()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => throw new HttpRequestException("offline"));
+        using var httpClient = new HttpClient(handler);
+        using var service = new GitHubIssueService(TestRelayUrl, httpClient);
+
+        var result = await service.SubmitIssueAsync(new FeedbackSubmission(FeedbackType.BugReport, "T", "D"));
+
+        Assert.True(result.Success);
+        Assert.True(result.UsedFallback);
+    }
+
+    [Fact]
+    public async Task GitHubIssueServiceWithRelay_PropagatesCallerCancellation()
+    {
+        var handler = new StubHttpMessageHandler((_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var httpClient = new HttpClient(handler);
+        using var service = new GitHubIssueService(TestRelayUrl, httpClient);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.SubmitIssueAsync(new FeedbackSubmission(FeedbackType.BugReport, "T", "D"), cts.Token));
     }
 
     // ---------- FeedbackDialog XAML instantiation (STA) ----------

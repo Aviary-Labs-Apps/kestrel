@@ -1,0 +1,20 @@
+name = "kestrel-feedback-relay"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Optional plain-text overrides (defaults match worker.js):
+# [vars]
+# GITHUB_REPO_OWNER = "danieledwardharrington"
+# GITHUB_REPO_NAME = "kestrel"
+
+# Optional Workers Rate Limiting binding (only used when deploying with wrangler CLI):
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 5, period = 60 }
+
+# Required secrets (add via Cloudflare Dashboard -> Settings -> Variables and Secrets,
+# or via `wrangler secret put <NAME>`):
+#   - GITHUB_APP_ID
+#   - GITHUB_INSTALLATION_ID
+#   - GITHUB_PRIVATE_KEY
