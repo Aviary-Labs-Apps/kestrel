@@ -29,7 +29,12 @@
             <StackPanel Margin="20,12,20,8">
                 <StackPanel IsEnabled="{Binding IsFormEnabled}">
                     <TextBlock Text="What kind of feedback is it?" Margin="0,0,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                    <ComboBox ItemsSource="{Binding FeedbackTypes}" SelectedItem="{Binding SelectedType}" Margin="0,0,0,12" />
+                    <ComboBox
+                        ItemsSource="{Binding FeedbackTypeOptions}"
+                        DisplayMemberPath="DisplayName"
+                        SelectedValuePath="Value"
+                        SelectedValue="{Binding SelectedType}"
+                        Margin="0,0,0,12" />
 
                     <TextBlock Text="Title" Margin="0,0,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
                     <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" MaxLength="120" Margin="0,0,0,12" />

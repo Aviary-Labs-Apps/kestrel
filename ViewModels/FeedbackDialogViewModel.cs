@@ -15,11 +15,24 @@ using Kestrel.Services;
 public sealed record FeedbackDiagnostics(string AppVersion, string? WindowsOsBuild, IReadOnlyList<string> EnabledMetricIds);
 
 /// <summary>
+/// Display option pairing a <see cref="FeedbackType"/> with a user-facing label.
+/// </summary>
+/// <param name="Value">The underlying feedback type enum value.</param>
+/// <param name="DisplayName">The label shown in the feedback type dropdown.</param>
+public sealed record FeedbackTypeOption(FeedbackType Value, string DisplayName);
+
+/// <summary>
 /// View model for the FeedbackDialog: collects the bug report /
 /// feature suggestion form and submits it through <see cref="IGitHubIssueService"/>.
 /// </summary>
 public partial class FeedbackDialogViewModel : ObservableObject
 {
+    private static readonly IReadOnlyList<FeedbackTypeOption> CachedFeedbackTypeOptions =
+    [
+        new(FeedbackType.BugReport, "Bug Report"),
+        new(FeedbackType.FeatureSuggestion, "Feature Suggestion")
+    ];
+
     private readonly IGitHubIssueService _issueService;
     private readonly Func<FeedbackDiagnostics>? _diagnosticsProvider;
 
@@ -77,6 +90,9 @@ public partial class FeedbackDialogViewModel : ObservableObject
 
     /// <summary>Gets the selectable feedback types.</summary>
     public IReadOnlyList<FeedbackType> FeedbackTypes => Enum.GetValues<FeedbackType>();
+
+    /// <summary>Gets the selectable feedback type options with spaced display labels.</summary>
+    public IReadOnlyList<FeedbackTypeOption> FeedbackTypeOptions => CachedFeedbackTypeOptions;
 
     /// <summary>Gets a value indicating whether the reproduction steps input is relevant (bug reports only).</summary>
     public bool IsReproductionStepsVisible => SelectedType == FeedbackType.BugReport;

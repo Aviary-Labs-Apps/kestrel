@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Kestrel.Services;
 using Kestrel.ViewModels;
@@ -523,5 +524,55 @@ public sealed class FeedbackDialogTests
 
             Assert.True(wasVisible);
         });
+    }
+
+    [Fact]
+    public void FeedbackTypeOptions_UseSpacedDisplayLabelsAndBindSelectedType()
+    {
+        var vm = new FeedbackDialogViewModel(new FakeIssueService());
+        Assert.Equal(
+            new[]
+            {
+                new FeedbackTypeOption(FeedbackType.BugReport, "Bug Report"),
+                new FeedbackTypeOption(FeedbackType.FeatureSuggestion, "Feature Suggestion")
+            },
+            vm.FeedbackTypeOptions);
+
+        RunOnSta(() =>
+        {
+            var dialog = new FeedbackDialog(vm);
+            var comboBox = FindLogicalChild<ComboBox>(dialog);
+            Assert.NotNull(comboBox);
+            Assert.Equal("DisplayName", comboBox.DisplayMemberPath);
+            Assert.Equal("Value", comboBox.SelectedValuePath);
+            Assert.Equal(FeedbackType.BugReport, comboBox.SelectedValue);
+
+            comboBox.SelectedValue = FeedbackType.FeatureSuggestion;
+            Assert.Equal(FeedbackType.FeatureSuggestion, vm.SelectedType);
+            Assert.False(vm.IsReproductionStepsVisible);
+        });
+    }
+
+    private static T? FindLogicalChild<T>(System.Windows.DependencyObject root)
+        where T : System.Windows.DependencyObject
+    {
+        foreach (var child in System.Windows.LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (child is System.Windows.DependencyObject dep)
+            {
+                var found = FindLogicalChild<T>(dep);
+                if (found is not null)
+                {
+                    return found;
+                }
+            }
+        }
+
+        return null;
     }
 }
