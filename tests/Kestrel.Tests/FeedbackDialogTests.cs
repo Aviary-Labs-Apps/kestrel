@@ -485,4 +485,43 @@ public sealed class FeedbackDialogTests
             Assert.Same(vm, dialog.DataContext);
         });
     }
+
+    [Fact]
+    public void FeedbackDialog_ShowDialogAndCloseOnStaThread_DoesNotThrow()
+    {
+        RunOnSta(() =>
+        {
+            var fake = new FakeIssueService();
+            var vm = new FeedbackDialogViewModel(fake);
+            var dialog = new FeedbackDialog(vm);
+            var wasVisible = false;
+            var closedByCallback = false;
+
+            Assert.True(dialog.ExtendsContentIntoTitleBar);
+
+            var closeOperation = dialog.Dispatcher.BeginInvoke(
+                DispatcherPriority.Background,
+                () =>
+                {
+                    wasVisible = dialog.IsVisible;
+                    closedByCallback = true;
+                    dialog.Close();
+                });
+
+            try
+            {
+                dialog.ShowDialog();
+            }
+            finally
+            {
+                closeOperation.Abort();
+                if (!closedByCallback && dialog.IsVisible)
+                {
+                    dialog.Close();
+                }
+            }
+
+            Assert.True(wasVisible);
+        });
+    }
 }

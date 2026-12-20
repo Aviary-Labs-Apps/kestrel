@@ -9,7 +9,8 @@
     MinWidth="460"
     MinHeight="480"
     WindowStartupLocation="CenterOwner"
-    WindowBackdropType="Mica">
+    WindowBackdropType="Mica"
+    ExtendsContentIntoTitleBar="True">
 
     <ui:FluentWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />

@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Kestrel.Core.Interfaces;
 using Kestrel.Services;
@@ -55,6 +56,14 @@ public sealed class FeedbackTriggerTests
         public IServiceScope CreateScope() => new EmptyScope();
     }
 
+    private sealed class FakeIssueService : IGitHubIssueService
+    {
+        public Task<FeedbackSubmissionResult> SubmitIssueAsync(
+            FeedbackSubmission submission,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new FeedbackSubmissionResult(false, null, "not used"));
+    }
+
     // ---------- Test ----------
 
     [Fact]
@@ -77,5 +86,100 @@ public sealed class FeedbackTriggerTests
             Assert.NotNull(trigger);
             Assert.Contains("Report a Bug", trigger.Text);
         });
+    }
+
+    [Fact]
+    public void MainWindow_FeedbackTrigger_OpensFeedbackDialogWithoutThrowing()
+    {
+        var settingsPath = Path.Combine(Path.GetTempPath(), "kestrel_feedbacktrigger_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            RunOnSta(() =>
+            {
+                var settingsService = new SettingsService(settingsPath);
+                var engine = new TelemetryEngine(new EmptyScopeFactory());
+                var overlayViewModel = new OverlayViewModel(settingsService, engine, null);
+                var overlayWindow = new OverlayWindow(overlayViewModel, settingsService);
+                var startup = new StartupService("kestrel.exe");
+                var factoryCallCount = 0;
+                FeedbackDialog? createdDialog = null;
+                var wasVisible = false;
+                var closedByCallback = false;
+
+                var viewModel = new MainViewModel(
+                    settingsService,
+                    overlayWindow,
+                    startup,
+                    new List<IMetricProvider>(),
+                    feedbackDialogFactory: () =>
+                    {
+                        factoryCallCount++;
+                        var vm = new FeedbackDialogViewModel(new FakeIssueService());
+                        createdDialog = new FeedbackDialog(vm);
+                        return createdDialog;
+                    });
+                var window = new MainWindow(viewModel, settingsService);
+                DispatcherOperation? closeOperation = null;
+
+                try
+                {
+                    window.Show();
+                    var trigger = window.FindName("FeedbackTriggerText") as TextBlock;
+                    Assert.NotNull(trigger);
+
+                    closeOperation = window.Dispatcher.BeginInvoke(
+                        DispatcherPriority.Background,
+                        () =>
+                        {
+                            if (createdDialog is not null)
+                            {
+                                wasVisible = createdDialog.IsVisible;
+                                closedByCallback = true;
+                                createdDialog.Close();
+                            }
+                        });
+
+                    var args = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                    {
+                        RoutedEvent = UIElement.MouseLeftButtonUpEvent,
+                        Source = trigger
+                    };
+                    trigger.RaiseEvent(args);
+                }
+                finally
+                {
+                    closeOperation?.Abort();
+                    if (!closedByCallback && createdDialog is { IsVisible: true })
+                    {
+                        createdDialog.Close();
+                    }
+
+                    window.AllowForceClose = true;
+                    if (window.IsVisible)
+                    {
+                        window.Close();
+                    }
+
+                    if (overlayWindow.IsVisible)
+                    {
+                        overlayWindow.Close();
+                    }
+
+                    viewModel.Dispose();
+                    engine.Dispose();
+                }
+
+                Assert.Equal(1, factoryCallCount);
+                Assert.NotNull(createdDialog);
+                Assert.True(wasVisible);
+            });
+        }
+        finally
+        {
+            if (File.Exists(settingsPath))
+            {
+                File.Delete(settingsPath);
+            }
+        }
     }
 }
