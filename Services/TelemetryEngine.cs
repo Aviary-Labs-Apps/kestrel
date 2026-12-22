@@ -84,9 +84,9 @@ public class TelemetryEngine : INotifyPropertyChanged, IDisposable
             _isRunning = true;
             _pollingIntervalMs = ResolvePollingInterval();
             _dispatcher = Application.Current?.Dispatcher;
-            _cts = new CancellationTokenSource();
-            _timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_pollingIntervalMs));
-            _pollingTask = Task.Run(() => PollMetricsAsync(_timer, _cts.Token));
+            var cts = _cts = new CancellationTokenSource();
+            var timer = _timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_pollingIntervalMs));
+            _pollingTask = Task.Run(() => PollMetricsAsync(timer, cts.Token));
         }
     }
 
