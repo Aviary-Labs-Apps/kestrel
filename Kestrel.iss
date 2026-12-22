@@ -5,14 +5,14 @@
 ;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\Kestrel.iss
 ;
 ; Optional preprocessor overrides:
-;   /DMyAppVersion=1.0.0 /DMyAppNumericVersion=1.0.0.0 /DSourceDir=artifacts\publish
+;   /DMyAppVersion=0.1.0-beta.1 /DMyAppNumericVersion=0.1.0.0 /DSourceDir=artifacts\publish
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "0.1.0-beta.1"
 #endif
 
 #ifndef MyAppNumericVersion
-  #define MyAppNumericVersion "1.0.0.0"
+  #define MyAppNumericVersion "0.1.0.0"
 #endif
 
 #ifndef SourceDir
