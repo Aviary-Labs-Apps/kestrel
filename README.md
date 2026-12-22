@@ -120,12 +120,21 @@ bin\Release\net11.0-windows10.0.19041.0\win-x64\publish\Kestrel.exe
 ```
 
 ### 3. Build a Windows Installer (Optional)
-To package Kestrel into an installer (`Kestrel-Setup.exe`) using [Inno Setup](https://jrsoftware.org/isinfo.php) (requires your own `Kestrel.iss` script, not included in this repository):
+Package Kestrel into a Windows installer (`Output\Kestrel-Setup-<version>-win-x64.exe`) using [Inno Setup](https://jrsoftware.org/isinfo.php) and the included [`Kestrel.iss`](Kestrel.iss) script:
 
 ```powershell
-dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\Kestrel.iss
+dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/publish
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.0.0 /DMyAppNumericVersion=1.0.0.0 .\Kestrel.iss
 ```
+
+To build and publish an installer to GitHub Releases automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml), push a version tag:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Tags with a prerelease suffix (e.g., `v0.1.0-beta.1`) are automatically marked as prereleases. You can also trigger the workflow manually from the **Actions** tab (`workflow_dispatch`) to build and download the installer artifact without publishing a release.
 
 ---
 
