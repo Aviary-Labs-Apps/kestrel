@@ -56,19 +56,16 @@ public sealed class BenchmarkServiceTests
     {
         var service = new BenchmarkService(TempDir());
         service.StartCapture(null);
-        var barrier = new TaskCompletionSource();
-        var threads = Enumerable.Range(0, 4)
+        var workers = Enumerable.Range(0, 4)
             .Select(_ => Task.Run(() =>
             {
                 for (int i = 0; i < 25; i++)
                 {
                     service.RecordFrameDelta(16.0);
                 }
-
-                barrier.SetResult();
             }))
             .ToList();
-        await barrier.Task;
+        await Task.WhenAll(workers);
         await service.StopCaptureAndExportAsync();
 
         var summary = service.LastSummary;
