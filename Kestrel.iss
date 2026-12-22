@@ -20,8 +20,8 @@
 #endif
 
 #define MyAppName "Kestrel"
-#define MyAppPublisher "Daniel Harrington"
-#define MyAppURL "https://github.com/danieledwardharrington/kestrel"
+#define MyAppPublisher "Aviary Labs"
+#define MyAppURL "https://github.com/Aviary-Labs-Apps/kestrel"
 #define MyAppExeName "Kestrel.exe"
 
 [Setup]
