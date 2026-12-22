@@ -19,6 +19,7 @@ public sealed class TelemetryEngineTests
         public bool IsEnabled { get; set; } = true;
         public int GetCurrentValueCallCount { get; private set; }
         public double Value { get; set; }
+        public Action? OnGetCurrentValue { get; set; }
 
         public void Start() { }
         public void Stop() { }
@@ -26,6 +27,7 @@ public sealed class TelemetryEngineTests
         public double GetCurrentValue()
         {
             GetCurrentValueCallCount++;
+            OnGetCurrentValue?.Invoke();
             return Value;
         }
         public void Dispose() { }
@@ -109,17 +111,21 @@ public sealed class TelemetryEngineTests
     [Fact]
     public void SetPollingInterval_WhileRunning_RecreatesTimerWithoutExceptions()
     {
-        var provider = new MockMetricProvider { Value = 5 };
-        var engine = CreateEngine(new[] { provider });
+        using var polled = new ManualResetEventSlim();
+        var provider = new MockMetricProvider
+        {
+            Value = 5,
+            OnGetCurrentValue = () => polled.Set()
+        };
+        using var engine = CreateEngine(new[] { provider });
         engine.SetPollingInterval(250);
         engine.Start();
-        Thread.Sleep(50);
         engine.SetPollingInterval(500);
 
         Assert.Equal(500, engine.PollingIntervalMs);
 
-        Thread.Sleep(700);
-        Assert.True(engine.TryGetCurrentValue(provider.Id, out _));
+        polled.Reset();
+        Assert.True(polled.Wait(TimeSpan.FromSeconds(5)), "The recreated timer did not poll the provider.");
 
         engine.Stop();
     }
