@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="Assets/kestrel.png" alt="Kestrel logo" width="200">
+</div>
+
 # Kestrel
 
 A lightweight, native Windows 11 FPS counter and gaming overlay built with C#, .NET 11, WPF-UI, and Event Tracing for Windows (ETW).
@@ -148,42 +152,6 @@ Tags with a prerelease suffix (e.g., `v0.1.0-beta.1`) are automatically marked a
 | **Exit Overlay Drag Mode** | `Escape` (locks position and saves coordinates) |
 | **Configuration File** | `%AppData%\Kestrel\settings.json` |
 | **Startup Scheduled Task** | `Kestrel` (created in Windows Task Scheduler when enabled) |
-
----
-
-## Roadmap
-
-Planned features are organized in phases to keep Kestrel lightweight and anti-cheat-safe as capabilities grow:
-
-1. **Test Foundation, Polling & Settings Schema**
-   - Automated `Kestrel.Tests` (xUnit) suite covering window math, settings migration, and style resolution
-   - Configurable polling interval (`250 ms` / `500 ms` / `1000 ms`) with zero-CPU gating when metrics are disabled
-   - Hierarchical appearance and color-threshold settings with seamless migration from legacy `settings.json`
-
-2. **Expanded FPS & Frame Telemetry**
-   - **Session-Wide Max FPS** (auto-reset on target change plus manual reset), **1% Low**, **0.1% Low**, and **Frametime (`ms`)** derived from the single existing ETW session
-   - Optional compact frame-time sparkline graph
-   - Persistent manual target matching by process name, UWP / Microsoft Store (`ApplicationFrameHost.exe`) child-window resolution, and non-DXGI (`DxgKrnl`) fallback
-
-3. **Modular Overlay & Sectioned Fluent Customization**
-   - Data-driven overlay supporting horizontal and vertical layouts
-   - Collapsible Fluent `Expander` sections for **FPS**, **CPU**, **GPU**, and **Memory (VRAM + System RAM)**
-   - Three-tier customization cascade: a **Master** toggle (*control all sections together*), per-section toggles (*control entire section together*), and per-metric overrides for background color, text color, opacities, and custom color-coded thresholds
-
-4. **Hardware Metric Providers (`CPU`, `GPU`, `VRAM + System RAM`)**
-   - **CPU Load (`%`)**, **System RAM**, **Dedicated GPU VRAM**, and **GPU 3D Utilization (`%`)** via driverless native Windows APIs
-   - **GPU Temperature** via user-mode vendor APIs (`nvml.dll`, ADL, IGCL)
-   - **CPU Temperature (Opt-In):** Checks driverless OS sources first; any kernel-driver-backed temperature option stays disabled by default with an explicit anti-cheat warning
-
-5. **Smart Ergonomics & Benchmarking**
-   - Optional auto-hide when idle on the desktop or over non-game windows
-   - Hotkey-triggered CSV frame-time benchmark capture with session summary (`Avg`, `Max`, `1% Low`, `0.1% Low`)
-
-6. **Display Resilience & Presets**
-   - Runtime display hotplug and `WM_DPICHANGED` overlay repositioning
-   - One-click HUD presets and settings import/export
-
----
 
 ## AI Disclosure
 
