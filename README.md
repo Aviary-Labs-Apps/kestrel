@@ -127,6 +127,8 @@ dotnet publish Kestrel.csproj -c Release -r win-x64 --self-contained true -p:Pub
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.0.0 /DMyAppNumericVersion=1.0.0.0 .\Kestrel.iss
 ```
 
+The installer offers an unchecked option to create a desktop shortcut. If you choose to launch Kestrel from the setup completion page, it runs with administrator privileges.
+
 To build and publish an installer to GitHub Releases automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml), push a version tag:
 
 ```powershell
