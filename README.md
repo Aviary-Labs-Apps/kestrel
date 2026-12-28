@@ -5,12 +5,9 @@
     <img alt="Kestrel Metrics Overlay logo" src="Assets/kestrel.png" width="160">
   </picture>
   <h1>Kestrel Metrics Overlay</h1>
-  <p>Event-driven laptop refresh rate switching for Windows 11 and Linux.</p>
+  <p>A lightweight, native Windows 11 FPS counter and gaming overlay built with C#, .NET 11, WPF-UI, and Event Tracing for Windows (ETW).</p>
+  <p>Kestrel captures real-time frame presentation telemetry at the OS level with minimal CPU and GPU overhead, rendering a customizable, click-through HUD over windowed and borderless fullscreen games without DLL injection.</p>
 </div>
-
-A lightweight, native Windows 11 FPS counter and gaming overlay built with C#, .NET 11, WPF-UI, and Event Tracing for Windows (ETW).
-
-Kestrel captures real-time frame presentation telemetry at the OS level with minimal CPU and GPU overhead, rendering a customizable, click-through HUD over windowed and borderless fullscreen games without DLL injection.
 
 ---
 
