@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Kestrel.Core.Interfaces;
 using Kestrel.Core.Models;
@@ -286,6 +287,45 @@ public sealed class MainViewModelTests
             {
                 Assert.NotNull(window);
                 Assert.Same(h.ViewModel, window.DataContext);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void MainWindow_DisplaysTransparentMultiResAppIconInWindowAndTitleBar()
+    {
+        RunOnSta(() =>
+        {
+            using var h = BuildHarness();
+            var window = new MainWindow(h.ViewModel, h.SettingsService);
+            window.Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = Wpf.Ui.Appearance.ApplicationTheme.Dark });
+            window.Resources.MergedDictionaries.Add(new ControlsDictionary());
+            try
+            {
+                window.Show();
+                PumpDispatcher(window);
+
+                var windowIcon = Assert.IsAssignableFrom<BitmapFrame>(window.Icon);
+                var decoder = Assert.IsType<IconBitmapDecoder>(windowIcon.Decoder);
+                int[] frameSizes = decoder.Frames
+                    .Select(frame => frame.PixelWidth)
+                    .OrderBy(size => size)
+                    .ToArray();
+                Assert.Equal(new[] { 16, 24, 32, 48, 64, 256 }, frameSizes);
+
+                var largestFrame = decoder.Frames.First(frame => frame.PixelWidth == 256);
+                var pixels = new byte[4];
+                largestFrame.CopyPixels(new Int32Rect(0, 0, 1, 1), pixels, 4, 0);
+                Assert.Equal(0, pixels[3]);
+
+                var titleBar = FindVisualChildren<Wpf.Ui.Controls.TitleBar>(window).Single();
+                var titleBarIcon = Assert.IsType<Wpf.Ui.Controls.ImageIcon>(titleBar.Icon);
+                var titleBarSource = Assert.IsAssignableFrom<BitmapSource>(titleBarIcon.Source);
+                Assert.True(titleBarSource.PixelWidth >= 32 && titleBarSource.PixelHeight >= 32);
             }
             finally
             {

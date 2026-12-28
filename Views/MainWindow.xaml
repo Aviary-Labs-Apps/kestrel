@@ -6,6 +6,7 @@
     xmlns:vm="clr-namespace:Kestrel.ViewModels"
     xmlns:controls="clr-namespace:Kestrel.Views.Controls"
     Title="Kestrel"
+    Icon="pack://application:,,,/Kestrel;component/Assets/appicon.ico"
     Width="760"
     Height="640"
     MinWidth="600"
@@ -95,7 +96,11 @@
 
         <ui:TitleBar
             Grid.Row="0"
-            Title="Kestrel" />
+            Title="Kestrel">
+            <ui:TitleBar.Icon>
+                <ui:ImageIcon Source="pack://application:,,,/Kestrel;component/Assets/appicon.ico" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
 
         <!-- Tabbed Settings Content -->
         <TabControl
