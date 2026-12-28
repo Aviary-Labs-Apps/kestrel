@@ -1,8 +1,12 @@
 <div align="center">
-  <img src="Assets/kestrel.png" alt="Kestrel logo" width="200">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Assets/kestrel.png">
+    <source media="(prefers-color-scheme: light)" srcset="Assets/kestrel.png">
+    <img alt="Kestrel Metrics Overlay logo" src="Assets/kestrel.png" width="160">
+  </picture>
+  <h1>Kestrel Metrics Overlay</h1>
+  <p>Event-driven laptop refresh rate switching for Windows 11 and Linux.</p>
 </div>
-
-# Kestrel
 
 A lightweight, native Windows 11 FPS counter and gaming overlay built with C#, .NET 11, WPF-UI, and Event Tracing for Windows (ETW).
 
