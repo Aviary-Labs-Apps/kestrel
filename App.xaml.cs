@@ -389,7 +389,9 @@ public partial class App : Application
 
         // ApplicationAccentColorManager writes derived state/on-accent entries directly into
         // Application.Resources (shadowing merged dictionaries), so align all of them with DESIGN.md.
+        var primaryBrush = CreateFrozenBrush(primaryAccent);
         var hoverBrush = CreateFrozenBrush(hoverAccent);
+        var cyanBrush = CreateFrozenBrush(cyanAccent);
         var onAccentBrush = CreateFrozenBrush(onAccent);
         var onAccentSecondary = System.Windows.Media.Color.FromArgb(0xCC, onAccent.R, onAccent.G, onAccent.B);
         var onAccentSecondaryBrush = CreateFrozenBrush(onAccentSecondary);
@@ -400,6 +402,12 @@ public partial class App : Application
         var accentTextDisabled = System.Windows.Media.Color.FromArgb(0x8C, textSecondary.R, textSecondary.G, textSecondary.B);
         var accentTextDisabledBrush = CreateFrozenBrush(accentTextDisabled);
 
+        Resources["SystemAccentColorBrush"] = primaryBrush;
+        Resources["SystemAccentColorPrimaryBrush"] = primaryBrush;
+        Resources["SystemAccentColorSecondaryBrush"] = primaryBrush;
+        Resources["SystemAccentColorTertiaryBrush"] = cyanBrush;
+        Resources["SystemFillColorAttention"] = primaryAccent;
+        Resources["SystemFillColorAttentionBrush"] = primaryBrush;
         Resources["AccentFillColorSecondary"] = hoverAccent;
         Resources["AccentFillColorSecondaryBrush"] = hoverBrush;
         Resources["AccentFillColorTertiary"] = hoverAccent;

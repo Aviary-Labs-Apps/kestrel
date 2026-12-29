@@ -62,9 +62,55 @@
             </Style.Triggers>
         </Style>
 
+        <Style TargetType="{x:Type TabControl}">
+            <Setter Property="Foreground" Value="{DynamicResource TabViewForeground}" />
+            <Setter Property="Background" Value="{DynamicResource TabViewBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TabViewBorderBrush}" />
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TabControl}">
+                        <Grid KeyboardNavigation.TabNavigation="Local">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TabPanel
+                                x:Name="HeaderPanel"
+                                Grid.Row="0"
+                                Panel.ZIndex="1"
+                                Margin="0"
+                                IsItemsHost="True"
+                                KeyboardNavigation.TabIndex="1"
+                                Background="Transparent" />
+                            <Border
+                                x:Name="Border"
+                                Grid.Row="1"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="0,1,0,0"
+                                CornerRadius="0"
+                                KeyboardNavigation.DirectionalNavigation="Contained"
+                                KeyboardNavigation.TabIndex="2"
+                                KeyboardNavigation.TabNavigation="Local">
+                                <ContentPresenter
+                                    x:Name="PART_SelectedContentHost"
+                                    Margin="{TemplateBinding Padding}"
+                                    HorizontalAlignment="Stretch"
+                                    VerticalAlignment="Stretch"
+                                    ContentSource="SelectedContent"
+                                    SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                            </Border>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <DataTemplate x:Key="SectionTabContentTemplate" DataType="{x:Type vm:SectionSettingsItemViewModel}">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
-                <StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="4,12,16,16">
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <StackPanel>
                             <CheckBox Content="Control Entire Section Together" IsChecked="{Binding ControlSectionTogether}" Margin="0,0,0,8" />
@@ -122,8 +168,8 @@
 
             <!-- General Tab -->
             <TabItem Header="General">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
-                    <StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,12,16,16">
                         <Border Style="{StaticResource SettingsCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="General &amp; Capture" Style="{StaticResource SectionHeadingStyle}" />
@@ -199,8 +245,8 @@
 
             <!-- Appearance Tab -->
             <TabItem Header="Appearance">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
-                    <StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,12,16,16">
                         <Border Style="{StaticResource SettingsCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="Master Appearance" Style="{StaticResource SectionHeadingStyle}" />
@@ -271,8 +317,8 @@
 
             <!-- Presets Tab -->
             <TabItem Header="Presets">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
-                    <StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,12,16,16">
                         <Border Style="{StaticResource SettingsCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="Overlay Presets" Style="{StaticResource SectionHeadingStyle}" />
@@ -308,8 +354,8 @@
 
             <!-- Hotkeys & OLED Tab -->
             <TabItem Header="Hotkeys &amp; OLED">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,16">
-                    <StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,12,16,16">
                         <Border Style="{StaticResource SettingsCardStyle}">
                             <StackPanel>
                                 <TextBlock Text="OLED Burn-In Protection" Style="{StaticResource SectionHeadingStyle}" />
@@ -357,20 +403,24 @@
             BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource KestrelBorderSubtleBrush}"
             Padding="20,10,20,12">
-            <DockPanel LastChildFill="False">
-                <TextBlock
-                    x:Name="FeedbackTriggerText"
-                    DockPanel.Dock="Left"
-                    Text="Report a Bug or Suggest a Feature"
-                    Style="{StaticResource FooterLinkStyle}"
-                    MouseLeftButtonUp="OnFeedbackTriggerMouseUp" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <TextBlock
                     x:Name="AboutTriggerText"
-                    DockPanel.Dock="Right"
                     Text="About"
                     Style="{StaticResource FooterLinkStyle}"
                     MouseLeftButtonUp="OnAboutTriggerMouseUp" />
-            </DockPanel>
+                <TextBlock
+                    x:Name="FooterSeparatorText"
+                    Text="·"
+                    Foreground="{DynamicResource KestrelTextSecondaryBrush}"
+                    Margin="8,0"
+                    IsHitTestVisible="False" />
+                <TextBlock
+                    x:Name="FeedbackTriggerText"
+                    Text="Submit feedback"
+                    Style="{StaticResource FooterLinkStyle}"
+                    MouseLeftButtonUp="OnFeedbackTriggerMouseUp" />
+            </StackPanel>
         </Border>
     </Grid>
 </ui:FluentWindow>

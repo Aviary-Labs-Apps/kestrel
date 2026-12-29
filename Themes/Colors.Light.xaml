@@ -3,18 +3,18 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- Kestrel Design System Tokens — Light -->
-    <Color x:Key="KestrelBgCanvasColor">#F5F7FB</Color>
+    <Color x:Key="KestrelBgCanvasColor">#F7F7F8</Color>
     <Color x:Key="KestrelBgSurfaceColor">#FFFFFF</Color>
-    <Color x:Key="KestrelBgElevatedColor">#E8EEF7</Color>
-    <Color x:Key="KestrelBorderSubtleColor">#CED8E8</Color>
-    <Color x:Key="KestrelTextPrimaryColor">#111827</Color>
-    <Color x:Key="KestrelTextSecondaryColor">#4E5D75</Color>
-    <Color x:Key="KestrelAccentPrimaryColor">#0F6AD4</Color>
-    <Color x:Key="KestrelAccentHoverColor">#0B54AB</Color>
+    <Color x:Key="KestrelBgElevatedColor">#ECEEF0</Color>
+    <Color x:Key="KestrelBorderSubtleColor">#D8DCE0</Color>
+    <Color x:Key="KestrelTextPrimaryColor">#181A1D</Color>
+    <Color x:Key="KestrelTextSecondaryColor">#596068</Color>
+    <Color x:Key="KestrelAccentPrimaryColor">#1D64B2</Color>
+    <Color x:Key="KestrelAccentHoverColor">#175294</Color>
     <Color x:Key="KestrelOnAccentColor">#FFFFFF</Color>
-    <Color x:Key="KestrelAccentCyanColor">#0B8582</Color>
-    <Color x:Key="KestrelStatusVioletColor">#4F42C9</Color>
-    <Color x:Key="KestrelStatusAmberColor">#B8650A</Color>
+    <Color x:Key="KestrelAccentCyanColor">#0E7C7A</Color>
+    <Color x:Key="KestrelStatusVioletColor">#554DA6</Color>
+    <Color x:Key="KestrelStatusAmberColor">#9C6214</Color>
 
     <SolidColorBrush x:Key="KestrelBgCanvasBrush" Color="{StaticResource KestrelBgCanvasColor}" />
     <SolidColorBrush x:Key="KestrelBgSurfaceBrush" Color="{StaticResource KestrelBgSurfaceColor}" />
@@ -30,26 +30,30 @@
     <SolidColorBrush x:Key="KestrelStatusAmberBrush" Color="{StaticResource KestrelStatusAmberColor}" />
 
     <!-- WPF-UI System Accent Overrides -->
-    <Color x:Key="SystemAccentColor">#0F6AD4</Color>
-    <Color x:Key="SystemAccentColorPrimary">#0F6AD4</Color>
-    <Color x:Key="SystemAccentColorSecondary">#0F6AD4</Color>
-    <Color x:Key="SystemAccentColorTertiary">#0B8582</Color>
+    <Color x:Key="SystemAccentColor">#1D64B2</Color>
+    <Color x:Key="SystemAccentColorPrimary">#1D64B2</Color>
+    <Color x:Key="SystemAccentColorSecondary">#1D64B2</Color>
+    <Color x:Key="SystemAccentColorTertiary">#0E7C7A</Color>
     <SolidColorBrush x:Key="SystemAccentBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
+    <SolidColorBrush x:Key="SystemAccentColorBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
+    <SolidColorBrush x:Key="SystemAccentColorPrimaryBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
+    <SolidColorBrush x:Key="SystemAccentColorSecondaryBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
+    <SolidColorBrush x:Key="SystemAccentColorTertiaryBrush" Color="{StaticResource KestrelAccentCyanColor}" />
 
-    <Color x:Key="AccentFillColorDefault">#0F6AD4</Color>
+    <Color x:Key="AccentFillColorDefault">#1D64B2</Color>
     <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
-    <Color x:Key="AccentFillColorSecondary">#0B54AB</Color>
+    <Color x:Key="AccentFillColorSecondary">#175294</Color>
     <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="{StaticResource KestrelAccentHoverColor}" />
-    <Color x:Key="AccentFillColorTertiary">#0B54AB</Color>
+    <Color x:Key="AccentFillColorTertiary">#175294</Color>
     <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="{StaticResource KestrelAccentHoverColor}" />
-    <Color x:Key="AccentFillColorDisabled">#80CED8E8</Color>
-    <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#80CED8E8" />
+    <Color x:Key="AccentFillColorDisabled">#80D8DCE0</Color>
+    <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#80D8DCE0" />
     <SolidColorBrush x:Key="AccentFillColorSelectedTextBackgroundBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
     <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
     <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="{StaticResource KestrelAccentCyanColor}" />
     <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="{StaticResource KestrelAccentHoverColor}" />
-    <Color x:Key="AccentTextFillColorDisabled">#8C4E5D75</Color>
-    <SolidColorBrush x:Key="AccentTextFillColorDisabledBrush" Color="#8C4E5D75" />
+    <Color x:Key="AccentTextFillColorDisabled">#8C596068</Color>
+    <SolidColorBrush x:Key="AccentTextFillColorDisabledBrush" Color="#8C596068" />
     <Color x:Key="TextOnAccentFillColorPrimary">#FFFFFF</Color>
     <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="{StaticResource KestrelOnAccentColor}" />
     <Color x:Key="TextOnAccentFillColorSecondary">#CCFFFFFF</Color>
@@ -58,8 +62,10 @@
     <SolidColorBrush x:Key="TextOnAccentFillColorSelectedTextBrush" Color="{StaticResource KestrelOnAccentColor}" />
     <Color x:Key="TextOnAccentFillColorDisabled">#8CFFFFFF</Color>
     <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#8CFFFFFF" />
-    <Color x:Key="SystemFillColorAttention">#0F6AD4</Color>
+    <Color x:Key="SystemFillColorAttention">#1D64B2</Color>
     <SolidColorBrush x:Key="SystemFillColorAttentionBrush" Color="{StaticResource KestrelAccentPrimaryColor}" />
+    <Color x:Key="{x:Static SystemColors.HighlightColorKey}">#1D64B2</Color>
+    <Color x:Key="{x:Static SystemColors.HighlightTextColorKey}">#FFFFFF</Color>
     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource KestrelAccentPrimaryColor}" />
     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource KestrelOnAccentColor}" />
 
@@ -127,18 +133,18 @@
     <SolidColorBrush x:Key="HyperlinkButtonForegroundPressed" Color="{StaticResource KestrelAccentHoverColor}" />
 
     <!-- WPF-UI Neutral Surface, Border, and Text Overrides -->
-    <Color x:Key="ApplicationBackgroundColor">#F5F7FB</Color>
+    <Color x:Key="ApplicationBackgroundColor">#F7F7F8</Color>
     <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="{StaticResource KestrelBgCanvasColor}" />
     <SolidColorBrush x:Key="WindowBackground" Color="{StaticResource KestrelBgCanvasColor}" />
     <SolidColorBrush x:Key="WindowForeground" Color="{StaticResource KestrelTextPrimaryColor}" />
 
-    <Color x:Key="SolidBackgroundFillColorBase">#F5F7FB</Color>
+    <Color x:Key="SolidBackgroundFillColorBase">#F7F7F8</Color>
     <SolidColorBrush x:Key="SolidBackgroundFillColorBaseBrush" Color="{StaticResource KestrelBgCanvasColor}" />
     <Color x:Key="SolidBackgroundFillColorSecondary">#FFFFFF</Color>
     <SolidColorBrush x:Key="SolidBackgroundFillColorSecondaryBrush" Color="{StaticResource KestrelBgSurfaceColor}" />
-    <Color x:Key="SolidBackgroundFillColorTertiary">#E8EEF7</Color>
+    <Color x:Key="SolidBackgroundFillColorTertiary">#ECEEF0</Color>
     <SolidColorBrush x:Key="SolidBackgroundFillColorTertiaryBrush" Color="{StaticResource KestrelBgElevatedColor}" />
-    <Color x:Key="SolidBackgroundFillColorQuarternary">#E8EEF7</Color>
+    <Color x:Key="SolidBackgroundFillColorQuarternary">#ECEEF0</Color>
     <SolidColorBrush x:Key="SolidBackgroundFillColorQuarternaryBrush" Color="{StaticResource KestrelBgElevatedColor}" />
 
     <Color x:Key="CardBackgroundFillColorDefault">#FFFFFF</Color>
@@ -146,23 +152,23 @@
     <SolidColorBrush x:Key="CardBackground" Color="{StaticResource KestrelBgSurfaceColor}" />
     <SolidColorBrush x:Key="CardBackgroundPointerOver" Color="{StaticResource KestrelBgElevatedColor}" />
 
-    <Color x:Key="ControlFillColorDefault">#E8EEF7</Color>
+    <Color x:Key="ControlFillColorDefault">#ECEEF0</Color>
     <SolidColorBrush x:Key="ControlFillColorDefaultBrush" Color="{StaticResource KestrelBgElevatedColor}" />
-    <Color x:Key="ControlFillColorSecondary">#E8EEF7</Color>
+    <Color x:Key="ControlFillColorSecondary">#ECEEF0</Color>
     <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="{StaticResource KestrelBgElevatedColor}" />
-    <Color x:Key="ControlFillColorInputActive">#F5F7FB</Color>
+    <Color x:Key="ControlFillColorInputActive">#F7F7F8</Color>
     <SolidColorBrush x:Key="ControlFillColorInputActiveBrush" Color="{StaticResource KestrelBgCanvasColor}" />
 
-    <Color x:Key="ControlStrokeColorDefault">#CED8E8</Color>
+    <Color x:Key="ControlStrokeColorDefault">#D8DCE0</Color>
     <SolidColorBrush x:Key="ControlStrokeColorDefaultBrush" Color="{StaticResource KestrelBorderSubtleColor}" />
-    <Color x:Key="DividerStrokeColorDefault">#CED8E8</Color>
+    <Color x:Key="DividerStrokeColorDefault">#D8DCE0</Color>
     <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{StaticResource KestrelBorderSubtleColor}" />
-    <Color x:Key="SurfaceStrokeColorFlyout">#CED8E8</Color>
+    <Color x:Key="SurfaceStrokeColorFlyout">#D8DCE0</Color>
     <SolidColorBrush x:Key="SurfaceStrokeColorFlyoutBrush" Color="{StaticResource KestrelBorderSubtleColor}" />
 
-    <Color x:Key="TextFillColorPrimary">#111827</Color>
+    <Color x:Key="TextFillColorPrimary">#181A1D</Color>
     <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="{StaticResource KestrelTextPrimaryColor}" />
-    <Color x:Key="TextFillColorSecondary">#4E5D75</Color>
+    <Color x:Key="TextFillColorSecondary">#596068</Color>
     <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="{StaticResource KestrelTextSecondaryColor}" />
 
     <SolidColorBrush x:Key="FlyoutBackground" Color="{StaticResource KestrelBgElevatedColor}" />

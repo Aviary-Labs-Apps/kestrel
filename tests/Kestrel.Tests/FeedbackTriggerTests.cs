@@ -82,9 +82,22 @@ public sealed class FeedbackTriggerTests
             var window = new MainWindow(viewModel, settingsService);
 
             // The feedback trigger must be clickable text (a TextBlock), not a Button.
+            var aboutTrigger = window.FindName("AboutTriggerText") as TextBlock;
+            var separator = window.FindName("FooterSeparatorText") as TextBlock;
             var trigger = window.FindName("FeedbackTriggerText") as TextBlock;
+            Assert.NotNull(aboutTrigger);
+            Assert.NotNull(separator);
             Assert.NotNull(trigger);
-            Assert.Contains("Report a Bug", trigger.Text);
+            Assert.Equal("About", aboutTrigger.Text);
+            Assert.Equal("·", separator.Text);
+            Assert.False(separator.IsHitTestVisible);
+            Assert.Equal("Submit feedback", trigger.Text);
+
+            // Footer links must be centered horizontally in order: About · Submit feedback.
+            var panel = Assert.IsType<StackPanel>(trigger.Parent);
+            Assert.Equal(Orientation.Horizontal, panel.Orientation);
+            Assert.Equal(HorizontalAlignment.Center, panel.HorizontalAlignment);
+            Assert.Equal(new UIElement[] { aboutTrigger, separator, trigger }, panel.Children.Cast<UIElement>());
         });
     }
 
