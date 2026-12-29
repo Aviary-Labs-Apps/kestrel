@@ -273,8 +273,8 @@ public sealed class StyleAppearanceEditorTests
         var xamlPath = FindXamlPath();
         var content = File.ReadAllText(xamlPath);
 
-        Assert.Contains("{DynamicResource ControlStrokeColorDefaultBrush}", content);
-        Assert.Contains("{DynamicResource TextFillColorPrimaryBrush}", content);
+        Assert.Contains("{DynamicResource KestrelBorderSubtleBrush}", content);
+        Assert.Contains("{DynamicResource KestrelTextPrimaryBrush}", content);
         Assert.DoesNotContain("#FFFFFF", content);
         Assert.DoesNotContain("#000000", content);
     }

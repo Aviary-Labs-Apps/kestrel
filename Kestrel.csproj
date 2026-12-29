@@ -17,6 +17,10 @@
 
   <ItemGroup>
     <Resource Include="Assets\appicon.ico" />
+    <Resource Include="Assets\kestrel.png" />
+    <Resource Include="Assets\Fonts\Fraunces-SemiBold.ttf" />
+    <Resource Include="Assets\Fonts\Fraunces-SemiBoldItalic.ttf" />
+    <None Include="Assets\Fonts\OFL.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="LICENSE" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>

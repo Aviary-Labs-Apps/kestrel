@@ -17,8 +17,8 @@
 
     <ui:FluentWindow.Resources>
         <Style x:Key="SettingsCardStyle" TargetType="{x:Type Border}">
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KestrelBgSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KestrelBorderSubtleBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="6" />
             <Setter Property="Padding" Value="16" />
@@ -28,13 +28,24 @@
         <Style x:Key="SectionHeadingStyle" TargetType="{x:Type TextBlock}">
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FontSize" Value="14" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource KestrelTextPrimaryBrush}" />
             <Setter Property="Margin" Value="0,0,0,10" />
         </Style>
 
         <Style x:Key="FieldLabelStyle" TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource KestrelTextPrimaryBrush}" />
             <Setter Property="Margin" Value="0,0,0,4" />
+        </Style>
+
+        <Style x:Key="FooterLinkStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{DynamicResource KestrelAccentPrimaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="TextDecorations" Value="Underline" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource KestrelAccentHoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="StatusMessageStyle" TargetType="{x:Type TextBlock}">
@@ -87,7 +98,7 @@
         </DataTemplate>
     </ui:FluentWindow.Resources>
 
-    <Grid>
+    <Grid Background="{DynamicResource KestrelBgCanvasBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -162,9 +173,9 @@
                                 <ComboBox ItemsSource="{Binding AnchorPositions}" DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedAnchor}" Margin="0,0,0,10" />
 
                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
-                                    <TextBlock Text="Offset X:" Width="64" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="Offset X:" Width="64" VerticalAlignment="Center" Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                                     <TextBox Width="90" Text="{Binding CustomOffsetX, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
-                                    <TextBlock Text="Offset Y:" Width="64" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="Offset Y:" Width="64" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                                     <TextBox Width="90" Text="{Binding CustomOffsetY, UpdateSourceTrigger=PropertyChanged}" Margin="4,0,0,0" />
                                 </StackPanel>
 
@@ -231,7 +242,7 @@
 
                     <Border Grid.Row="0" Style="{StaticResource SettingsCardStyle}" Padding="14,10">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="Polling Rate (ms):" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,0,8,0" />
+                            <TextBlock Text="Polling Rate (ms):" VerticalAlignment="Center" Foreground="{DynamicResource KestrelTextPrimaryBrush}" Margin="0,0,8,0" />
                             <ComboBox Width="110" ItemsSource="{Binding PollingIntervals}" SelectedItem="{Binding PollingIntervalMs}" Margin="0,0,20,0" />
                             <Button Content="Reset Session Max" Command="{Binding ResetSessionMaxCommand}" />
                         </StackPanel>
@@ -304,9 +315,9 @@
                                 <TextBlock Text="OLED Burn-In Protection" Style="{StaticResource SectionHeadingStyle}" />
                                 <CheckBox Content="Enable OLED Pixel Shift" IsChecked="{Binding IsOledBurnInProtectionEnabled}" Margin="0,0,0,10" />
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="Shift Distance (1–15 px):" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="Shift Distance (1–15 px):" VerticalAlignment="Center" Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                                     <TextBox Width="70" Text="{Binding PixelShiftDistance, UpdateSourceTrigger=LostFocus}" Margin="8,0,16,0" />
-                                    <TextBlock Text="Shift Interval (1–30 min):" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="Shift Interval (1–30 min):" VerticalAlignment="Center" Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                                     <TextBox Width="70" Text="{Binding PixelShiftIntervalMinutes, UpdateSourceTrigger=LostFocus}" Margin="8,0,0,0" />
                                 </StackPanel>
                             </StackPanel>
@@ -331,7 +342,7 @@
                                 <TextBlock Text="Benchmark Status" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBlock
                                     Text="{Binding LastBenchmarkSummaryText, TargetNullValue='No benchmark captured yet.'}"
-                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                    Foreground="{DynamicResource KestrelTextSecondaryBrush}"
                                     TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
@@ -340,20 +351,26 @@
             </TabItem>
         </TabControl>
 
-        <!-- Persistent Footer (feedback trigger accessible from every tab) -->
+        <!-- Persistent Footer (feedback & about triggers accessible from every tab) -->
         <Border
             Grid.Row="2"
             BorderThickness="0,1,0,0"
-            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+            BorderBrush="{DynamicResource KestrelBorderSubtleBrush}"
             Padding="20,10,20,12">
-            <TextBlock
-                x:Name="FeedbackTriggerText"
-                Text="Report a Bug or Suggest a Feature"
-                HorizontalAlignment="Left"
-                Cursor="Hand"
-                TextDecorations="Underline"
-                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                MouseLeftButtonUp="OnFeedbackTriggerMouseUp" />
+            <DockPanel LastChildFill="False">
+                <TextBlock
+                    x:Name="FeedbackTriggerText"
+                    DockPanel.Dock="Left"
+                    Text="Report a Bug or Suggest a Feature"
+                    Style="{StaticResource FooterLinkStyle}"
+                    MouseLeftButtonUp="OnFeedbackTriggerMouseUp" />
+                <TextBlock
+                    x:Name="AboutTriggerText"
+                    DockPanel.Dock="Right"
+                    Text="About"
+                    Style="{StaticResource FooterLinkStyle}"
+                    MouseLeftButtonUp="OnAboutTriggerMouseUp" />
+            </DockPanel>
         </Border>
     </Grid>
 </ui:FluentWindow>

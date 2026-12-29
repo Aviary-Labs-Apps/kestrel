@@ -29,6 +29,12 @@ Kestrel incorporates or redistributes binaries from the open-source NuGet packag
    VirtualizingWrapPanel (MIT), fluentui-system-icons (MIT),
    dotnet/wpf (MIT), microsoft-ui-xaml (MIT), and Microsoft's
    Segoe Fluent Icons terms (non-redistributable font notice).
+
+5. Fraunces Typeface (Google Fonts v40 static SemiBold & SemiBold Italic TTFs)
+   Project:   https://fonts.google.com/specimen/Fraunces
+              https://github.com/google/fonts/tree/main/ofl/fraunces
+   Copyright: Copyright (c) 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)
+   License:   SIL Open Font License 1.1 (see Assets/Fonts/OFL.txt)
 ================================================================================
 
 MIT License (applicable to the packages above):

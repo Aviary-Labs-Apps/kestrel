@@ -16,7 +16,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </ui:FluentWindow.Resources>
 
-    <Grid>
+    <Grid Background="{DynamicResource KestrelBgCanvasBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -28,7 +28,7 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="20,12,20,8">
                 <StackPanel IsEnabled="{Binding IsFormEnabled}">
-                    <TextBlock Text="What kind of feedback is it?" Margin="0,0,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="What kind of feedback is it?" Margin="0,0,0,4" Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                     <ComboBox
                         ItemsSource="{Binding FeedbackTypeOptions}"
                         DisplayMemberPath="DisplayName"
@@ -36,10 +36,10 @@
                         SelectedValue="{Binding SelectedType}"
                         Margin="0,0,0,12" />
 
-                    <TextBlock Text="Title" Margin="0,0,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="Title" Margin="0,0,0,4" Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                     <TextBox Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" MaxLength="120" Margin="0,0,0,12" />
 
-                    <TextBlock Text="Description" Margin="0,0,0,4" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="Description" Margin="0,0,0,4" Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                     <TextBox
                         Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}"
                         MaxLength="4000"
@@ -53,7 +53,7 @@
                         Text="Reproduction Steps (optional)"
                         Visibility="{Binding IsReproductionStepsVisible, Converter={StaticResource BoolToVisibility}}"
                         Margin="0,0,0,4"
-                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                     <TextBox
                         Text="{Binding ReproductionSteps, UpdateSourceTrigger=PropertyChanged}"
                         Visibility="{Binding IsReproductionStepsVisible, Converter={StaticResource BoolToVisibility}}"
@@ -82,8 +82,8 @@
 
                 <Border
                     Visibility="{Binding IsSubmitted, Converter={StaticResource BoolToVisibility}}"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                    Background="{DynamicResource KestrelBgSurfaceBrush}"
+                    BorderBrush="{DynamicResource KestrelBorderSubtleBrush}"
                     BorderThickness="1"
                     CornerRadius="6"
                     Padding="12"
@@ -91,7 +91,7 @@
                     <StackPanel>
                         <TextBlock
                             Text="{Binding SubmissionStatusMessage}"
-                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                            Foreground="{DynamicResource KestrelTextPrimaryBrush}"
                             TextWrapping="Wrap"
                             Margin="0,0,0,8" />
                         <TextBox

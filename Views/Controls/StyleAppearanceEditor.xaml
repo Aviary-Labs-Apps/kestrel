@@ -20,14 +20,14 @@
             <Button Grid.Column="0" Command="{Binding PickFontColorCommand}" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
                     <Border Width="14" Height="14" CornerRadius="2" BorderThickness="1"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            BorderBrush="{DynamicResource KestrelBorderSubtleBrush}"
                             Background="{Binding FontColorPreviewBrush}" Margin="0,0,8,0" />
                     <TextBlock Text="Font Color" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                               Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                 </StackPanel>
             </Button>
             <TextBlock Grid.Column="1" Text="Text Opacity:" VerticalAlignment="Center" Margin="8,0,10,0"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                       Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
             <Slider Grid.Column="2" Minimum="10" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
                     Value="{Binding TextOpacity, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,10,0" />
             <TextBox Grid.Column="3" Text="{Binding TextOpacity, UpdateSourceTrigger=LostFocus}" VerticalAlignment="Center" />
@@ -46,14 +46,14 @@
             <Button Grid.Column="0" Command="{Binding PickBackgroundColorCommand}" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
                     <Border Width="14" Height="14" CornerRadius="2" BorderThickness="1"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            BorderBrush="{DynamicResource KestrelBorderSubtleBrush}"
                             Background="{Binding BackgroundColorPreviewBrush}" Margin="0,0,8,0" />
                     <TextBlock Text="Background Color" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                               Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                 </StackPanel>
             </Button>
             <TextBlock Grid.Column="1" Text="Background Opacity:" VerticalAlignment="Center" Margin="8,0,10,0"
-                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                       Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
             <Slider Grid.Column="2" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
                     Value="{Binding BackgroundOpacity, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,10,0" />
             <TextBox Grid.Column="3" Text="{Binding BackgroundOpacity, UpdateSourceTrigger=LostFocus}" VerticalAlignment="Center" />
@@ -65,7 +65,7 @@
             <CheckBox Content="Dynamic Color" IsChecked="{Binding IsDynamicColor}" Margin="0,0,0,4" />
             <StackPanel x:Name="ThresholdRow" Margin="0,0,0,4">
                 <TextBlock Text="Thresholds:" Margin="0,0,4,0"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                           Foreground="{DynamicResource KestrelTextPrimaryBrush}" />
                 <ItemsControl ItemsSource="{Binding ThresholdValues}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>

@@ -21,6 +21,9 @@ using Forms = System.Windows.Forms;
 /// </summary>
 public partial class App : Application
 {
+    private const string DarkThemeDictionaryPath = "pack://application:,,,/Kestrel;component/Themes/Colors.Dark.xaml";
+    private const string LightThemeDictionaryPath = "pack://application:,,,/Kestrel;component/Themes/Colors.Light.xaml";
+
     private readonly ServiceProvider _serviceProvider;
     private readonly SettingsService _settingsService;
     private readonly TelemetryEngine _telemetryEngine;
@@ -31,6 +34,7 @@ public partial class App : Application
     private Forms.NotifyIcon? _trayIcon;
     private Icon? _trayAppIcon;
     private bool _isSystemThemeWatched;
+    private bool _isApplyingTheme;
 
     public App()
     {
@@ -102,6 +106,8 @@ public partial class App : Application
         });
         services.AddTransient<FeedbackDialog>();
         services.AddSingleton<Func<FeedbackDialog>>(sp => () => sp.GetRequiredService<FeedbackDialog>());
+        services.AddTransient<AboutDialog>();
+        services.AddSingleton<Func<AboutDialog>>(sp => () => sp.GetRequiredService<AboutDialog>());
 
         // Register view models and views
         services.AddSingleton<OverlayViewModel>();
@@ -134,6 +140,7 @@ public partial class App : Application
         _overlayWindow = _serviceProvider.GetRequiredService<OverlayWindow>();
         _mainViewModel = _serviceProvider.GetRequiredService<MainViewModel>();
 
+        ApplicationThemeManager.Changed += OnApplicationThemeChanged;
         OnThemeSettingChanged(_settingsService.Settings.Theme);
         _mainViewModel.ThemeChanged += OnThemeSettingChanged;
         _mainViewModel.HotkeyChanged += OnHotkeySettingsChanged;
@@ -293,12 +300,130 @@ public partial class App : Application
     {
         Wpf.Ui.Appearance.ApplicationTheme wpfUiTheme = ResolveEffectiveTheme(theme);
 
-        ApplicationThemeManager.Apply(wpfUiTheme, WindowBackdropType.Mica, true);
-
-        if (_mainWindow != null)
+        _isApplyingTheme = true;
+        try
         {
-            WindowBackgroundManager.UpdateBackground(_mainWindow, wpfUiTheme, WindowBackdropType.Mica);
+            ResourceDictionary kestrelTheme = ApplyKestrelThemeDictionary(wpfUiTheme);
+            ApplicationThemeManager.Apply(wpfUiTheme, WindowBackdropType.Mica, false);
+            ApplyKestrelAccentColors(kestrelTheme);
+
+            if (_mainWindow != null)
+            {
+                WindowBackgroundManager.UpdateBackground(_mainWindow, wpfUiTheme, WindowBackdropType.Mica);
+            }
         }
+        finally
+        {
+            _isApplyingTheme = false;
+        }
+    }
+
+    /// <summary>
+    /// Keeps Kestrel theme tokens and accents synchronized when <see cref="SystemThemeWatcher"/>
+    /// switches WPF-UI between Dark and Light in response to an OS theme change.
+    /// </summary>
+    private void OnApplicationThemeChanged(
+        Wpf.Ui.Appearance.ApplicationTheme currentApplicationTheme,
+        System.Windows.Media.Color systemAccent)
+    {
+        if (_isApplyingTheme)
+        {
+            return;
+        }
+
+        Wpf.Ui.Appearance.ApplicationTheme effectiveTheme =
+            currentApplicationTheme == Wpf.Ui.Appearance.ApplicationTheme.Light
+                ? Wpf.Ui.Appearance.ApplicationTheme.Light
+                : Wpf.Ui.Appearance.ApplicationTheme.Dark;
+
+        _isApplyingTheme = true;
+        try
+        {
+            ResourceDictionary kestrelTheme = ApplyKestrelThemeDictionary(effectiveTheme);
+            ApplyKestrelAccentColors(kestrelTheme);
+        }
+        finally
+        {
+            _isApplyingTheme = false;
+        }
+    }
+
+    private ResourceDictionary ApplyKestrelThemeDictionary(Wpf.Ui.Appearance.ApplicationTheme wpfUiTheme)
+    {
+        var uri = new Uri(
+            wpfUiTheme == Wpf.Ui.Appearance.ApplicationTheme.Light
+                ? LightThemeDictionaryPath
+                : DarkThemeDictionaryPath,
+            UriKind.Absolute);
+
+        var newDictionary = new ResourceDictionary { Source = uri };
+        var merged = Resources.MergedDictionaries;
+
+        for (int i = merged.Count - 1; i >= 0; i--)
+        {
+            string? source = merged[i].Source?.OriginalString;
+            if (source != null && source.Contains("Themes/Colors.", StringComparison.OrdinalIgnoreCase))
+            {
+                merged.RemoveAt(i);
+            }
+        }
+
+        // Keep Kestrel's dictionary after WPF-UI's ThemesDictionary and ControlsDictionary so overrides win.
+        merged.Add(newDictionary);
+        return newDictionary;
+    }
+
+    private void ApplyKestrelAccentColors(ResourceDictionary kestrelTheme)
+    {
+        if (kestrelTheme["KestrelAccentPrimaryColor"] is not System.Windows.Media.Color primaryAccent ||
+            kestrelTheme["KestrelAccentHoverColor"] is not System.Windows.Media.Color hoverAccent ||
+            kestrelTheme["KestrelAccentCyanColor"] is not System.Windows.Media.Color cyanAccent ||
+            kestrelTheme["KestrelOnAccentColor"] is not System.Windows.Media.Color onAccent ||
+            kestrelTheme["KestrelBorderSubtleColor"] is not System.Windows.Media.Color borderSubtle ||
+            kestrelTheme["KestrelTextSecondaryColor"] is not System.Windows.Media.Color textSecondary)
+        {
+            return;
+        }
+
+        ApplicationAccentColorManager.Apply(primaryAccent, primaryAccent, primaryAccent, cyanAccent);
+
+        // ApplicationAccentColorManager writes derived state/on-accent entries directly into
+        // Application.Resources (shadowing merged dictionaries), so align all of them with DESIGN.md.
+        var hoverBrush = CreateFrozenBrush(hoverAccent);
+        var onAccentBrush = CreateFrozenBrush(onAccent);
+        var onAccentSecondary = System.Windows.Media.Color.FromArgb(0xCC, onAccent.R, onAccent.G, onAccent.B);
+        var onAccentSecondaryBrush = CreateFrozenBrush(onAccentSecondary);
+        var onAccentDisabled = System.Windows.Media.Color.FromArgb(0x8C, onAccent.R, onAccent.G, onAccent.B);
+        var onAccentDisabledBrush = CreateFrozenBrush(onAccentDisabled);
+        var accentDisabled = System.Windows.Media.Color.FromArgb(0x80, borderSubtle.R, borderSubtle.G, borderSubtle.B);
+        var accentDisabledBrush = CreateFrozenBrush(accentDisabled);
+        var accentTextDisabled = System.Windows.Media.Color.FromArgb(0x8C, textSecondary.R, textSecondary.G, textSecondary.B);
+        var accentTextDisabledBrush = CreateFrozenBrush(accentTextDisabled);
+
+        Resources["AccentFillColorSecondary"] = hoverAccent;
+        Resources["AccentFillColorSecondaryBrush"] = hoverBrush;
+        Resources["AccentFillColorTertiary"] = hoverAccent;
+        Resources["AccentFillColorTertiaryBrush"] = hoverBrush;
+        Resources["AccentFillColorDisabled"] = accentDisabled;
+        Resources["AccentFillColorDisabledBrush"] = accentDisabledBrush;
+        Resources["AccentTextFillColorTertiaryBrush"] = hoverBrush;
+        Resources["AccentTextFillColorDisabled"] = accentTextDisabled;
+        Resources["AccentTextFillColorDisabledBrush"] = accentTextDisabledBrush;
+        Resources["TextOnAccentFillColorPrimary"] = onAccent;
+        Resources["TextOnAccentFillColorPrimaryBrush"] = onAccentBrush;
+        Resources["TextOnAccentFillColorSecondary"] = onAccentSecondary;
+        Resources["TextOnAccentFillColorSecondaryBrush"] = onAccentSecondaryBrush;
+        Resources["TextOnAccentFillColorSelectedText"] = onAccent;
+        Resources["TextOnAccentFillColorSelectedTextBrush"] = onAccentBrush;
+        Resources["TextOnAccentFillColorDisabled"] = onAccentDisabled;
+        Resources["TextOnAccentFillColorDisabledBrush"] = onAccentDisabledBrush;
+    }
+
+    private static System.Windows.Media.SolidColorBrush CreateFrozenBrush(System.Windows.Media.Color color)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     /// <summary>
@@ -330,7 +455,7 @@ public partial class App : Application
         }
 
         _isSystemThemeWatched = true;
-        SystemThemeWatcher.Watch(_mainWindow, WindowBackdropType.Mica);
+        SystemThemeWatcher.Watch(_mainWindow, WindowBackdropType.Mica, false);
     }
 
     /// <summary>
@@ -373,6 +498,7 @@ public partial class App : Application
 
     private void OnExit(object? sender, ExitEventArgs e)
     {
+        ApplicationThemeManager.Changed -= OnApplicationThemeChanged;
         if (_mainViewModel != null)
         {
             _mainViewModel.ThemeChanged -= OnThemeSettingChanged;

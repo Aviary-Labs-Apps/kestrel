@@ -36,6 +36,16 @@ public partial class MainWindow : FluentWindow
         }
     }
 
+    private void OnAboutTriggerMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        // The About trigger is clickable text alongside the feedback link;
+        // forward the click to the view model's open-about command.
+        if (_viewModel.OpenAboutCommand.CanExecute(null))
+        {
+            _viewModel.OpenAboutCommand.Execute(null);
+        }
+    }
+
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         if (!AllowForceClose && _settingsService.Settings.CloseWindowAction == CloseWindowAction.MinimizeToTray)

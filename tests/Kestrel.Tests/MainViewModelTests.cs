@@ -511,6 +511,10 @@ public sealed class MainViewModelTests
             var window = new MainWindow(h.ViewModel, h.SettingsService);
             window.Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = theme });
             window.Resources.MergedDictionaries.Add(new ControlsDictionary());
+            string colorsUri = theme == Wpf.Ui.Appearance.ApplicationTheme.Light
+                ? "pack://application:,,,/Kestrel;component/Themes/Colors.Light.xaml"
+                : "pack://application:,,,/Kestrel;component/Themes/Colors.Dark.xaml";
+            window.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(colorsUri, UriKind.Absolute) });
 
             try
             {
@@ -520,6 +524,18 @@ public sealed class MainViewModelTests
                 // Every dynamic resource brush referenced by MainWindow resolves cleanly in both themes.
                 string[] resourceKeys =
                 [
+                    "KestrelBgCanvasBrush",
+                    "KestrelBgSurfaceBrush",
+                    "KestrelBgElevatedBrush",
+                    "KestrelBorderSubtleBrush",
+                    "KestrelTextPrimaryBrush",
+                    "KestrelTextSecondaryBrush",
+                    "KestrelAccentPrimaryBrush",
+                    "KestrelAccentHoverBrush",
+                    "KestrelOnAccentBrush",
+                    "KestrelAccentCyanBrush",
+                    "KestrelStatusVioletBrush",
+                    "KestrelStatusAmberBrush",
                     "CardBackgroundFillColorDefaultBrush",
                     "ControlStrokeColorDefaultBrush",
                     "TextFillColorPrimaryBrush",
@@ -531,6 +547,63 @@ public sealed class MainViewModelTests
                 {
                     Assert.IsAssignableFrom<Brush>(window.TryFindResource(key));
                 }
+
+                // Verify WPF-UI system accent and primary/hover overrides match DESIGN.md.
+                bool isLight = theme == Wpf.Ui.Appearance.ApplicationTheme.Light;
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    ((SolidColorBrush)window.TryFindResource("KestrelAccentPrimaryBrush")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0B54AB" : "#5FB2FF")!,
+                    ((SolidColorBrush)window.TryFindResource("KestrelAccentHoverBrush")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    (Color)window.TryFindResource("SystemAccentColor"));
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    ((SolidColorBrush)window.TryFindResource("AccentFillColorDefaultBrush")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0B54AB" : "#5FB2FF")!,
+                    ((SolidColorBrush)window.TryFindResource("AccentButtonBackgroundPointerOver")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#FFFFFF" : "#07111F")!,
+                    ((SolidColorBrush)window.TryFindResource("TextOnAccentFillColorPrimaryBrush")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    ((SolidColorBrush)window.TryFindResource("BadgeBackground")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    (Color)window.TryFindResource("SystemFillColorAttention"));
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    ((SolidColorBrush)window.TryFindResource("InfoBadgeAttentionSeverityBackgroundBrush")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    ((SolidColorBrush)window.TryFindResource("InfoBarInformationalSeverityIconBackground")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0B54AB" : "#5FB2FF")!,
+                    (Color)window.TryFindResource("AccentFillColorTertiary"));
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#FFFFFF" : "#07111F")!,
+                    (Color)window.TryFindResource("TextOnAccentFillColorSelectedText"));
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#FFFFFF" : "#07111F")!,
+                    ((SolidColorBrush)window.TryFindResource("RadioButtonCheckGlyphFill")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0B54AB" : "#5FB2FF")!,
+                    ((SolidColorBrush)window.TryFindResource("RadioButtonOuterEllipseCheckedStrokePointerOver")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#FFFFFF" : "#1D2638")!,
+                    ((SolidColorBrush)window.TryFindResource("SliderOuterThumbBackground")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#CED8E8" : "#2A364F")!,
+                    ((SolidColorBrush)window.TryFindResource("SliderTrackFill")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#CED8E8" : "#2A364F")!,
+                    ((SolidColorBrush)window.TryFindResource("ComboBoxBackgroundPointerOver")).Color);
+                Assert.Equal(
+                    (Color)ColorConverter.ConvertFromString(isLight ? "#0F6AD4" : "#3B9EFF")!,
+                    ((SolidColorBrush)window.TryFindResource(SystemColors.HighlightBrushKey)).Color);
 
                 var mainTabs = window.FindName("SettingsTabControl") as TabControl;
                 Assert.NotNull(mainTabs);

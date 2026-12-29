@@ -291,6 +291,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly BenchmarkService _benchmarkService;
     private readonly IFileDialogService _fileDialogService;
     private readonly Func<FeedbackDialog>? _feedbackDialogFactory;
+    private readonly Func<AboutDialog>? _aboutDialogFactory;
     private readonly Dictionary<string, IMetricProvider> _providerByMetricId = new();
     private ObservableCollection<SectionSettingsItemViewModel> _sections = new();
     private bool _isSyncing;
@@ -385,7 +386,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OverlayViewModel? overlayViewModel = null,
         BenchmarkService? benchmarkService = null,
         IFileDialogService? fileDialogService = null,
-        Func<FeedbackDialog>? feedbackDialogFactory = null)
+        Func<FeedbackDialog>? feedbackDialogFactory = null,
+        Func<AboutDialog>? aboutDialogFactory = null)
     {
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _overlayWindow = overlayWindow ?? throw new ArgumentNullException(nameof(overlayWindow));
@@ -396,6 +398,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _benchmarkService = benchmarkService ?? new BenchmarkService();
         _fileDialogService = fileDialogService ?? new Win32FileDialogService();
         _feedbackDialogFactory = feedbackDialogFactory;
+        _aboutDialogFactory = aboutDialogFactory;
         if (_frameTelemetrySource is FpsMetricProvider fpsProvider)
         {
             // Forward exact frame deltas from the shared ETW session into the
@@ -1046,6 +1049,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Creates a new modal feedback dialog instance (opened via the OpenFeedback command), if wired.</summary>
     public FeedbackDialog? CreateFeedbackDialog() => _feedbackDialogFactory?.Invoke();
 
+    /// <summary>Creates a new modal About dialog instance (opened via the OpenAbout command), if wired.</summary>
+    public AboutDialog? CreateAboutDialog() => _aboutDialogFactory?.Invoke();
+
     public void ApplyOverlayVisibility(bool visible)
     {
         // Route through the OverlayViewModel so the effective (auto-hide aware)
@@ -1554,6 +1560,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         var dialog = _feedbackDialogFactory();
+        if (System.Windows.Application.Current?.MainWindow is { } owner && !ReferenceEquals(owner, dialog))
+        {
+            dialog.Owner = owner;
+        }
+
+        dialog.ShowDialog();
+    }
+
+    [RelayCommand]
+    private void OpenAbout()
+    {
+        if (_aboutDialogFactory is null)
+        {
+            return;
+        }
+
+        var dialog = _aboutDialogFactory();
         if (System.Windows.Application.Current?.MainWindow is { } owner && !ReferenceEquals(owner, dialog))
         {
             dialog.Owner = owner;
